@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { WORLD, PLAYER_COLORS } from "../game/GameEngine.js";
+import { WORLD, PLAYER_COLORS, LETTER_COLORS } from "../game/GameEngine.js";
 import { SHIP_OUTLINE, SHIP_BEVEL_SIZE } from "../game/collisions.js";
 
 function disposeObject(root) {
@@ -126,7 +126,7 @@ export class ThreeRenderer {
       root.userData.outer = outer;
     } else {
       const large = obj.type === "ball_large";
-      const color = obj.upgrade === "M" ? 0x54b6ff : obj.upgrade === "A" ? 0x62ed96 : large ? 0xc0a17b : 0x7f9aae;
+      const color = LETTER_COLORS[obj.upgrade] ?? (large ? 0xc0a17b : 0x7f9aae);
       const geometry = new THREE.IcosahedronGeometry(obj.radius, 1);
       body.add(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
         color, emissive: obj.upgrade ? color : 0x000000, emissiveIntensity: 0.4,

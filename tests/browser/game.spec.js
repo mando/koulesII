@@ -25,6 +25,8 @@ test("renders Three.js meshes and navigates controls", async ({ page }) => {
   expect(await page.evaluate(() => window.koulesGame.view.renderer.isWebGLRenderer)).toBe(true);
   await expect(page.locator("canvas")).toBeVisible();
   await expect(page.locator("#main-menu")).not.toContainText(/upgrade|more mass|more thrust/i);
+  await expect(page.locator("#control-mode")).toHaveValue("direct");
+  await expect(page.locator("#controls-info")).toContainText("Steer + thrust");
   await page.getByRole("button", { name: "Flight manual / controls" }).click();
   await expect(page.getByRole("heading", { name: "Stay in control." })).toBeVisible();
   await expect(page.locator("#controls-menu")).not.toContainText(/upgrade|letter ball|\+0\.8|\+0\.13/i);
@@ -33,17 +35,15 @@ test("renders Three.js meshes and navigates controls", async ({ page }) => {
   await page.screenshot({ path: "test-results/main-menu.png" });
 });
 
-test("thrust, rotation, braking, pause, restart, debug, and mute work", async ({ page }) => {
+test("thrust, steering, braking, pause, restart, debug, and mute work", async ({ page }) => {
   await page.getByRole("button", { name: "Launch mission" }).click();
   const initial = await page.evaluate(() => ({ ...window.koulesGame.gameEngine.rockets[0] }));
   await page.keyboard.down("ArrowUp");
-  await expect.poll(() => page.evaluate((initial) => {
-    const ship = window.koulesGame.gameEngine.rockets[0];
-    return (ship.x - initial.x) * Math.sin(initial.rotation) - (ship.y - initial.y) * Math.cos(initial.rotation);
-  }, initial)).toBeGreaterThan(4);
+  await expect.poll(() => page.evaluate((initial) => initial.y - window.koulesGame.gameEngine.rockets[0].y, initial)).toBeGreaterThan(4);
+  expect(await page.evaluate(() => window.koulesGame.gameEngine.rockets[0].rotation)).toBe(0);
   await page.keyboard.up("ArrowUp");
   await page.keyboard.down("ArrowLeft");
-  await expect.poll(() => page.evaluate(() => window.koulesGame.gameEngine.rockets[0].rotation)).not.toBe(initial.rotation);
+  await expect.poll(() => page.evaluate(() => window.koulesGame.gameEngine.rockets[0].rotation)).toBeCloseTo(Math.PI * 1.5);
   await page.keyboard.up("ArrowLeft");
   await page.keyboard.down("Space");
   await expect.poll(() => page.evaluate(() => window.koulesGame.inputManager.getPlayerControls(0).brake)).toBe(true);
@@ -68,7 +68,9 @@ test("thrust, rotation, braking, pause, restart, debug, and mute work", async ({
   await page.screenshot({ path: "test-results/flight.png" });
 });
 
-test("arrows turn without strafing and down flips only once per press", async ({ page }) => {
+test("rotate steering: arrows turn without strafing and down flips only once per press", async ({ page }) => {
+  await page.locator("#control-mode").selectOption("rotate");
+  await expect(page.locator("#controls-info")).toContainText("Flip + thrust");
   await page.getByRole("button", { name: "Launch mission" }).click();
   await page.evaluate(() => {
     const engine = window.koulesGame.gameEngine;
@@ -113,11 +115,62 @@ test("arrows turn without strafing and down flips only once per press", async ({
   await expect.poll(() => page.evaluate(() => window.koulesGame.gameEngine.rockets[0].rotation)).toBeCloseTo(flipped);
 });
 
+test("direct steering points the ship at once, and the menu switches steering mid-mission", async ({ page }) => {
+  await expect(page.locator("#control-mode")).toHaveValue("direct");
+  await page.getByRole("button", { name: "Launch mission" }).click();
+  await expect(page.locator("#controls-info")).toContainText("Steer + thrust");
+  await page.evaluate(() => {
+    const engine = window.koulesGame.gameEngine;
+    // Advance physics explicitly so enemies cannot interfere with the assertions.
+    engine.clearGame();
+    engine.createGameObject({ type: "rocket", playerId: 0, x: 480, y: 360, rotation: 1 });
+    engine.createGameObject({ type: "ball_small", x: 850, y: 620 });
+    engine.pause();
+  });
+  const step = () => page.evaluate(() => {
+    const engine = window.koulesGame.gameEngine;
+    engine.step(1 / 25);
+    const { rotation, thrusting, vx, vy } = engine.rockets[0];
+    return { rotation, thrusting, vx, vy };
+  });
+  await page.keyboard.down("ArrowDown");
+  await page.keyboard.down("ArrowLeft");
+  let ship = await step();
+  expect(ship.rotation).toBeCloseTo(Math.PI * 1.25);
+  expect(ship.thrusting).toBe(true);
+  expect(ship.vx).toBeLessThan(0);
+  expect(ship.vy).toBeCloseTo(-ship.vx);
+  await page.keyboard.up("ArrowLeft");
+  ship = await step();
+  expect(ship.rotation).toBeCloseTo(Math.PI);
+  await page.keyboard.up("ArrowDown");
+  ship = await step();
+  expect(ship.rotation).toBeCloseTo(Math.PI);
+  expect(ship.thrusting).toBe(false);
+  await page.evaluate(() => {
+    const game = window.koulesGame;
+    game.gameEngine.resume();
+    game.pauseGame();
+  });
+  await expect(page.getByRole("button", { name: "Resume flight" })).toBeVisible();
+  await page.locator("#control-mode").selectOption("rotate");
+  await expect(page.locator("#controls-info")).toContainText("Flip + thrust");
+  expect(await page.evaluate(() => window.koulesGame.gameEngine.controlMode)).toBe("rotate");
+  await page.getByRole("button", { name: "Resume flight" }).click();
+  await page.evaluate(() => window.koulesGame.gameEngine.pause());
+  await page.keyboard.down("ArrowLeft");
+  ship = await step();
+  expect(ship.rotation).toBeCloseTo(Math.PI - Math.PI / 18); // Rotation turns 10° per 40 ms instead of snapping.
+  expect(ship.thrusting).toBe(false);
+  await page.keyboard.up("ArrowLeft");
+});
+
 test("slow rendering frames retain full game speed and paused time stays excluded", async ({ page }) => {
   await page.getByRole("button", { name: "Launch mission" }).click();
   await page.evaluate(() => {
     const game = window.koulesGame;
     game.view.renderer.setAnimationLoop(null);
+    game.setControlMode("rotate"); // Measures frame-rate independence through turn rate.
     const engine = game.gameEngine;
     engine.clearGame();
     engine.createGameObject({ type: "rocket", playerId: 0, x: 480, y: 360 });
@@ -168,22 +221,24 @@ test("two pilots have independent controls, and five pilots keep R for braking",
   await expect.poll(() => page.evaluate(() => window.koulesGame.gameEngine.rockets[0].id)).toBeGreaterThan(oldId);
 });
 
-test("colored balls keep their attributes on contact and quietly award bonuses on destruction", async ({ page }) => {
+test("wall knockouts return quiet colored letter balls that pilots collect by touch", async ({ page }) => {
   await page.locator("#player-count").selectOption("2");
   await page.getByRole("button", { name: "Launch mission" }).click();
   const { ids, textureBaseline } = await page.evaluate(() => {
     const engine = window.koulesGame.gameEngine;
     engine.clearGame();
     const textureBaseline = window.koulesGame.view.renderer.info.memory.textures;
-    engine.gameState = "paused"; // Hold the arena still while inspecting both colored balls.
+    engine.gameState = "paused"; // Hold the arena still while inspecting both letters.
     engine.createGameObject({ type: "rocket", playerId: 0, x: 180, y: 360 });
     engine.createGameObject({ type: "rocket", playerId: 1, x: 540, y: 360 });
-    for (const [x, roll] of [[400, 0.15], [550, 0.05]]) {
+    const ids = [];
+    for (const [y, roll] of [[300, 0.3], [500, 0.1]]) {
       engine.random = () => roll;
-      const source = engine.createGameObject({ type: "ball_small", x, y: 360 });
-      engine.destroyObject(source, "wall");
+      const ball = engine.createGameObject({ type: "ball_small", x: 8, y, vx: -150 });
+      engine.destroyObject(ball, "wall");
+      ids.push(ball.id);
     }
-    return { ids: engine.balls.filter((ball) => ball.live).map((ball) => ball.id), textureBaseline };
+    return { ids, textureBaseline };
   });
   await expect.poll(() => page.evaluate((ids) => ids.map((id) => window.koulesGame.view.views.get(id)?.userData.upgrade), ids)).toEqual(["M", "A"]);
   expect(await page.evaluate((ids) => ids.map((id) => {
@@ -193,61 +248,41 @@ test("colored balls keep their attributes on contact and quietly award bonuses o
     return { color: view.userData.body.children[0].material.color.getHex(), sprites };
   }), ids)).toEqual([{ color: 0x54b6ff, sprites: 0 }, { color: 0x62ed96, sprites: 0 }]);
   await expect(page.locator("#pilot-upgrades, .upgrade-legend")).toHaveCount(0);
-  const carried = await page.evaluate((ids) => ids.map((id) => {
-    const ball = window.koulesGame.gameEngine.balls.find((ball) => ball.id === id);
-    return { mass: ball.mass, acceleration: ball.acceleration };
-  }), ids);
-  expect(carried[0].mass).toBeCloseTo(3.8);
-  expect(carried[0].acceleration).toBe(1.2);
-  expect(carried[1].mass).toBe(3);
-  expect(carried[1].acceleration).toBeCloseTo(1.33);
+  expect(await page.evaluate((ids) => ids.map((id) => {
+    const { x, vx, mass, acceleration } = window.koulesGame.gameEngine.balls.find((ball) => ball.id === id);
+    return { x, vx, mass, acceleration };
+  }), ids)).toEqual([{ x: 9, vx: 150, mass: 3, acceleration: 1.2 }, { x: 9, vx: 150, mass: 3, acceleration: 1.2 }]);
+  await expect(page.locator("#balls-left")).toHaveText("2");
   await expect.poll(() => page.evaluate(() => window.koulesGame.view.renderer.info.memory.textures)).toBe(textureBaseline);
-  await page.screenshot({ path: "test-results/upgrades.png" });
-  await page.evaluate(() => {
+  await page.screenshot({ path: "test-results/letters.png" });
+  await page.evaluate((ids) => {
     const engine = window.koulesGame.gameEngine;
-    const pickup = engine.balls.find((ball) => ball.upgrade === "M");
-    pickup.x = engine.rockets[0].x;
-    pickup.y = engine.rockets[0].y - 20;
-    engine.checkCollisions();
-  });
-  const masses = await page.evaluate(() => window.koulesGame.gameEngine.rockets.map((ship) => ship.mass));
-  expect(masses).toEqual([4, 4]);
+    ids.forEach((id, pilot) => {
+      const ball = engine.balls.find((ball) => ball.id === id);
+      Object.assign(ball, { x: engine.rockets[pilot].x, y: engine.rockets[pilot].y - 20 });
+      engine.checkCollisions();
+    });
+  }, ids);
+  const pilots = await page.evaluate(() => window.koulesGame.gameEngine.rockets.map(({ mass, acceleration }) => ({ mass, acceleration })));
+  expect(pilots[0].mass).toBeCloseTo(4.8);
+  expect(pilots[0].acceleration).toBe(1.2);
+  expect(pilots[1].mass).toBe(4);
+  expect(pilots[1].acceleration).toBeCloseTo(1.33);
   await expect(page.locator("#notification")).toBeHidden();
-  await expect.poll(() => page.evaluate((id) => window.koulesGame.view.views.get(id)?.userData.upgrade, ids[0])).toBe("M");
+  await expect(page.locator("#score")).toHaveText("000030");
+  await expect(page.locator("#balls-left")).toHaveText("2");
+  await expect.poll(() => page.evaluate((ids) => ids.map((id) => {
+    const view = window.koulesGame.view.views.get(id);
+    return view && { upgrade: view.userData.upgrade, color: view.userData.body.children[0].material.color.getHex() };
+  }), ids)).toEqual([{ upgrade: null, color: 0x7f9aae }, { upgrade: null, color: 0x7f9aae }]);
   await page.evaluate(() => {
     const engine = window.koulesGame.gameEngine;
-    engine.destroyObject(engine.balls.find((ball) => ball.upgrade === "M" && ball.live), "wall");
+    engine.random = () => 0.999;
+    engine.balls.filter((ball) => ball.live).forEach((ball) => engine.destroyObject(ball, "wall"));
   });
-  expect(await page.evaluate(() => window.koulesGame.gameEngine.rockets[0].mass)).toBeCloseTo(4.8);
-  await page.evaluate(() => {
-    const engine = window.koulesGame.gameEngine;
-    const pickup = engine.balls.find((ball) => ball.upgrade === "A");
-    pickup.x = engine.rockets[1].x;
-    pickup.y = engine.rockets[1].y - 20;
-    engine.checkCollisions();
-  });
-  const accelerations = await page.evaluate(() => window.koulesGame.gameEngine.rockets.map((ship) => ship.acceleration));
-  expect(accelerations[0]).toBe(1.2);
-  expect(accelerations[1]).toBe(1.2);
-  await expect(page.locator("#notification")).toBeHidden();
-  await expect.poll(() => page.evaluate((id) => window.koulesGame.view.views.get(id)?.userData.upgrade, ids[1])).toBe("A");
-  await page.evaluate(() => {
-    const engine = window.koulesGame.gameEngine;
-    const ball = engine.balls.find((ball) => ball.upgrade === "A" && ball.live);
-    const hole = engine.createGameObject({ type: "hole", x: 800, y: 100 });
-    ball.x = hole.x;
-    ball.y = hole.y;
-    engine.checkCollisions();
-  });
-  expect(await page.evaluate(() => window.koulesGame.gameEngine.rockets[1].acceleration)).toBeCloseTo(1.33);
-  await expect(page.locator("#score")).toHaveText("000045");
+  await expect(page.locator("#score")).toHaveText("000040");
   await expect(page.locator("#balls-left")).toHaveText("0");
   await expect.poll(() => page.evaluate((ids) => ids.map((id) => window.koulesGame.view.views.has(id)), ids)).toEqual([false, false]);
-  expect(await page.evaluate((ids) => ids.map((id) => {
-    const ball = window.koulesGame.gameEngine.balls.find((ball) => ball.id === id);
-    return { mass: ball.mass, acceleration: ball.acceleration };
-  }), ids)).toEqual([{ mass: 3, acceleration: 1.2 }, { mass: 3, acceleration: 1.2 }]);
-
   await expect.poll(() => page.evaluate(() => window.koulesGame.view.renderer.info.memory.textures)).toBe(textureBaseline);
 });
 
@@ -263,10 +298,9 @@ test("level and game-over screens preserve the right state", async ({ page }) =>
   await page.getByRole("button", { name: "Next sector" }).click();
   expect(await page.evaluate(() => window.koulesGame.gameEngine.level)).toBe(2);
   expect(await page.evaluate(() => {
-    const ship = window.koulesGame.gameEngine.rockets[0];
-    return ship.mass - ship.baseMass;
-  })).toBeCloseTo(0.8);
-  expect(await page.evaluate(() => window.koulesGame.gameEngine.rockets[0].acceleration)).toBe(1.46);
+    const { mass, baseMass, acceleration } = window.koulesGame.gameEngine.rockets[0];
+    return { extraMass: mass - baseMass, acceleration };
+  })).toEqual({ extraMass: 0, acceleration: 1.2 }); // Upgrades last for one sector.
   await page.evaluate(() => {
     const engine = window.koulesGame.gameEngine;
     engine.lives = 1;
@@ -277,49 +311,39 @@ test("level and game-over screens preserve the right state", async ({ page }) =>
   expect(await page.evaluate(() => window.koulesGame.gameEngine.snapshot())).toMatchObject({ score: 0, lives: 3, level: 1 });
 });
 
-test("Koule collisions can quietly change an existing ball in place", async ({ page }) => {
+test("a heavy ball knocked into a wall can return in place as a small letter ball", async ({ page }) => {
   await page.getByRole("button", { name: "Launch mission" }).click();
   const id = await page.evaluate(() => {
     const engine = window.koulesGame.gameEngine;
     engine.clearGame();
     engine.gameState = "paused";
-    engine.createGameObject({ type: "rocket", playerId: 0, x: 100, y: 100 });
-    const ball = engine.createGameObject({ type: "ball_small", x: 320, y: 230 });
-    engine.createGameObject({ type: "ball_small", x: 335, y: 230 });
-    return ball.id;
+    engine.createGameObject({ type: "rocket", playerId: 0, x: 480, y: 360 });
+    return engine.createGameObject({ type: "ball_large", x: 944, y: 200, vx: 300 }).id;
   });
-  await expect.poll(() => page.evaluate((id) => window.koulesGame.view.views.get(id)?.userData.body.children[0].material.color.getHex(), id)).toBe(0x7f9aae);
-  await page.evaluate(() => {
-    const engine = window.koulesGame.gameEngine;
-    const rolls = [0.005, 0, 0.75];
-    engine.random = () => {
-      if (!rolls.length) throw new Error("An ongoing contact must not reroll");
-      return rolls.shift();
-    };
-    engine.checkCollisions();
-  });
-  await expect.poll(() => page.evaluate((id) => window.koulesGame.view.views.get(id)?.userData.body.children[0].material.color.getHex(), id)).toBe(0x62ed96);
-  expect(await page.evaluate(() => window.koulesGame.gameEngine.balls.length)).toBe(2);
-  expect(await page.evaluate(() => window.koulesGame.gameEngine.score)).toBe(0);
-  expect(await page.evaluate((id) => window.koulesGame.gameEngine.balls.find((ball) => ball.id === id).acceleration, id)).toBeCloseTo(1.33);
-  await expect(page.locator("#notification")).toBeHidden();
-  await page.screenshot({ path: "test-results/collision-color-change.png" });
-  await page.evaluate((id) => {
-    const engine = window.koulesGame.gameEngine;
-    const ball = engine.balls.find((ball) => ball.id === id);
-    engine.rockets[0].x = ball.x;
-    engine.rockets[0].y = ball.y + 20;
-    engine.checkCollisions();
+  const look = (id) => page.evaluate((id) => {
+    const mesh = window.koulesGame.view.views.get(id)?.userData.body.children[0];
+    return mesh && { radius: mesh.geometry.parameters.radius, color: mesh.material.color.getHex() };
   }, id);
-  expect(await page.evaluate(() => window.koulesGame.gameEngine.rockets[0].acceleration)).toBe(1.2);
-  expect(await page.evaluate((id) => window.koulesGame.gameEngine.balls.find((ball) => ball.id === id).acceleration, id)).toBeCloseTo(1.33);
-  await expect.poll(() => page.evaluate((id) => window.koulesGame.view.views.get(id)?.userData.body.children[0].material.color.getHex(), id)).toBe(0x62ed96);
+  await expect.poll(() => look(id)).toEqual({ radius: 16, color: 0xc0a17b });
   await page.evaluate((id) => {
     const engine = window.koulesGame.gameEngine;
+    engine.random = () => 0.1;
     engine.destroyObject(engine.balls.find((ball) => ball.id === id), "wall");
   }, id);
+  await expect.poll(() => look(id)).toEqual({ radius: 8, color: 0x62ed96 });
+  expect(await page.evaluate(() => {
+    const { type, x, vx, mass } = window.koulesGame.gameEngine.balls[0];
+    return { type, x, vx, mass };
+  })).toEqual({ type: "ball_small", x: 951, vx: -300, mass: 3 });
+  await expect(page.locator("#score")).toHaveText("000010");
+  await page.screenshot({ path: "test-results/heavy-letter.png" });
+  await page.evaluate((id) => {
+    const engine = window.koulesGame.gameEngine;
+    Object.assign(engine.balls.find((ball) => ball.id === id), { x: 480, y: 340 });
+    engine.checkCollisions();
+  }, id);
   expect(await page.evaluate(() => window.koulesGame.gameEngine.rockets[0].acceleration)).toBeCloseTo(1.33);
-  await expect.poll(() => page.evaluate((id) => window.koulesGame.view.views.has(id), id)).toBe(false);
+  await expect.poll(() => look(id)).toEqual({ radius: 8, color: 0x7f9aae });
   await expect(page.locator("#notification")).toBeHidden();
 });
 
@@ -457,8 +481,8 @@ test("sector briefings freeze progress, auto-complete, and do not replay on rest
   await page.waitForTimeout(120);
   expect(await page.evaluate(() => window.koulesGame.gameEngine.snapshot())).toEqual(before);
   expect(before).toMatchObject({ score: 650, lives: 4, level: 7 });
-  expect(before.pilots[0].mass - before.pilots[0].baseMass).toBeCloseTo(1.6);
-  expect(before.pilots[0].acceleration).toBe(1.46);
+  expect(before.pilots[0].mass - before.pilots[0].baseMass).toBe(0); // Upgrades last one sector.
+  expect(before.pilots[0].acceleration).toBe(1.2);
   await page.keyboard.press("Escape");
   await expect(page.locator("#ui-overlay")).toBeVisible();
   await page.keyboard.press("r");
@@ -534,7 +558,6 @@ test("crew starts randomize while leaving a clear area even in a crowded late se
   await page.getByRole("button", { name: "Launch mission" }).click();
   const starts = await page.evaluate(() => {
     const engine = window.koulesGame.gameEngine;
-    engine.rocketMasses.fill(10.4);
     engine.level = 99;
     engine.initLevel();
     const starts = [];
@@ -613,11 +636,11 @@ test("a crew gets the heavy-ball transmission at sector 12 without early startin
   await expect(page.locator("#pressure-status")).toContainText("REINFORCEMENTS IN");
 });
 
-test("a strong pilot starts an unlocked sector with hazards and an earlier countdown", async ({ page }) => {
+test("upgrades end with the sector and never bring hazards forward", async ({ page }) => {
   await page.getByRole("button", { name: "Launch mission" }).click();
   await page.evaluate(() => {
     const engine = window.koulesGame.gameEngine;
-    engine.rockets[0].mass += 3.2; // Four earned M pickups, excluding starting assistance.
+    engine.rockets[0].mass += 3.2; // Four M pickups.
     engine.rockets[0].acceleration += 0.52; // Four A pickups.
     engine.level = 13;
     engine.gameState = "levelComplete";
@@ -627,36 +650,16 @@ test("a strong pilot starts an unlocked sector with hazards and an earlier count
   const state = await page.evaluate(() => {
     const engine = window.koulesGame.gameEngine;
     engine.pause();
+    const { mass, baseMass, acceleration } = engine.rockets[0];
     return {
-      tier: engine.sectorPlan.pressureTier,
+      extraMass: mass - baseMass, acceleration,
       holes: engine.holes.length,
       heavies: engine.balls.filter((ball) => ball.type === "ball_large").length,
       grace: engine.sectorPlan.graceSeconds,
-      pressure: engine.pressureStatus(),
-      holeId: engine.holes[0].id,
-      heavyId: engine.balls.find((ball) => ball.type === "ball_large").id,
     };
   });
-  expect(state).toMatchObject({ tier: 2, holes: 1, heavies: 1, grace: 2.28 });
-  await expect(page.locator("#pressure-status")).toHaveText(state.pressure.reinforcementsActive ?
-    "REINFORCEMENTS ACTIVE · WATCH THE ARRIVAL RINGS" : `REINFORCEMENTS IN ${state.pressure.reinforcementSeconds}s`);
-  await expect.poll(() => page.evaluate(({ holeId, heavyId }) => {
-    const views = window.koulesGame.view.views;
-    return views.has(holeId) && views.has(heavyId);
-  }, state)).toBe(true);
-  await page.screenshot({ path: "test-results/upgraded-sector.png" });
-  await page.evaluate(() => {
-    const engine = window.koulesGame.gameEngine;
-    engine.balls.filter((ball) => ball.type === "ball_small").forEach((ball) => { ball.live = false; });
-    engine.checkGameState();
-  });
-  expect(await page.evaluate(() => window.koulesGame.gameEngine.gameState)).toBe("paused");
-  await page.evaluate(() => {
-    const engine = window.koulesGame.gameEngine;
-    engine.balls.forEach((ball) => { ball.live = false; });
-    engine.checkGameState();
-  });
-  await expect(page.locator("#level-complete")).toBeVisible();
+  expect(state).toEqual({ extraMass: 0, acceleration: 1.2, holes: 0, heavies: 0, grace: 6.84 });
+  await expect(page.locator("#pressure-status")).toHaveText(/REINFORCEMENTS IN [67]s/);
 });
 
 test("losing a life replaces the ship and leaves the last Koule and warning ring intact", async ({ page }) => {
@@ -667,8 +670,7 @@ test("losing a life replaces the ship and leaves the last Koule and warning ring
     engine.random = () => 0.999;
     engine.balls.slice(1).forEach((ball) => engine.destroyObject(ball, "wall"));
     const ball = engine.balls[0];
-    engine.changeKouleColor(ball, "A");
-    Object.assign(ball, { x: 620, y: 360, vx: -120, vy: 45 });
+    Object.assign(ball, { upgrade: "A", x: 620, y: 360, vx: -120, vy: 45 });
     const hole = engine.createGameObject({ type: "hole", x: 100, y: 100, mass: 180 });
     engine.pendingSpawns.push({ id: 987, type: "hole", x: 820, y: 600, remaining: 0.75 });
     engine.sectorElapsed = 8;
@@ -700,146 +702,26 @@ test("losing a life replaces the ship and leaves the last Koule and warning ring
   }, ids);
   expect(state).toMatchObject({ sameBallView: true, sameHoleView: true, sameWarningView: true,
     oldShipRemoved: true, newShipVisible: true, holeMass: 180, elapsed: 8, ticks: 200, warningTime: 0.75, lives: 2 });
-  expect(state.balls).toEqual([{ id: ids.ball, x: 620, y: 360, vx: -120, vy: 45, upgrade: "A", acceleration: 1.33 }]);
+  expect(state.balls).toEqual([{ id: ids.ball, x: 620, y: 360, vx: -120, vy: 45, upgrade: "A", acceleration: 1.2 }]);
   await expect(page.locator("#balls-left")).toHaveText("1");
   await expect(page.locator("#lives")).toHaveText("2");
 });
 
-test("lone traitors pursue distant players and keep their attack frozen while paused", async ({ page }) => {
+test("a letter ball hunts the pilot through the real game loop and is collected on contact", async ({ page }) => {
   await page.getByRole("button", { name: "Launch mission" }).click();
-  const result = await page.evaluate(() => {
-    const engine = window.koulesGame.gameEngine;
-    const samples = [];
-    for (const upgrade of ["M", "A"]) {
-      engine.clearGame();
-      engine.gameState = "paused";
-      const ship = engine.createGameObject({ type: "rocket", playerId: 0, x: 100, y: 100 });
-      const traitor = engine.createGameObject({ type: "ball_small", upgrade, x: 480, y: 360 });
-      for (let step = 0; step < 120; step++) engine.updatePhysics(1 / 120);
-      const frozen = { x: traitor.x, y: traitor.y, vx: traitor.vx, vy: traitor.vy };
-      engine.update(2);
-      samples.push({ id: traitor.id, x: traitor.x, y: traitor.y, live: traitor.live,
-        attacksPlayer: traitor.targetId === ship.id, vx: traitor.vx, vy: traitor.vy,
-        frozen: Object.entries(frozen).every(([key, value]) => traitor[key] === value),
-        playerMass: ship.mass, playerAcceleration: ship.acceleration, score: engine.score });
-    }
-    engine.notify();
-    return samples;
-  });
-  for (const sample of result) {
-    expect(sample).toMatchObject({ live: true, attacksPlayer: true, frozen: true, playerMass: 4, playerAcceleration: 1.2, score: 0 });
-    expect(sample.x).toBeLessThan(450);
-    expect(sample.y).toBeLessThan(330);
-    expect(sample.vx).toBeLessThan(0);
-    expect(sample.vy).toBeLessThan(0);
-  }
-  const last = result.at(-1);
-  await expect.poll(() => page.evaluate(({ id }) => window.koulesGame.view.views.get(id)?.position.x, last)).toBe(last.x);
-  await expect(page.locator("#balls-left")).toHaveText("1");
-});
-
-test("both factions attack nearby players and switch to opposing Koules using the same rules", async ({ page }) => {
-  await page.getByRole("button", { name: "Launch mission" }).click();
-  const results = await page.evaluate(() => {
-    const engine = window.koulesGame.gameEngine;
-    const samples = [];
-    for (const upgrade of [null, "M", "A"]) {
-      engine.clearGame();
-      engine.gameState = "paused";
-      const ship = engine.createGameObject({ type: "rocket", playerId: 0, x: 350, y: 360 });
-      const hunter = engine.createGameObject({ type: "ball_small", upgrade, x: 400, y: 360 });
-      const opponent = engine.createGameObject({ type: "ball_small", upgrade: upgrade ? null : "M", x: 650, y: 360 });
-      engine.updatePhysics(1 / 25);
-      const playerAttack = { target: hunter.targetId, vx: hunter.vx };
-      ship.x = 900;
-      hunter.vx = hunter.vy = 0;
-      engine.updatePhysics(1 / 25);
-      samples.push({ id: hunter.id, x: hunter.x, shipId: ship.id, opponentId: opponent.id,
-        playerAttack, kouleAttack: { target: hunter.targetId, vx: hunter.vx }, score: engine.score });
-    }
-    engine.notify();
-    return samples;
-  });
-  for (const sample of results) {
-    expect(sample.playerAttack.target).toBe(sample.shipId);
-    expect(sample.playerAttack.vx).toBeLessThan(0);
-    expect(sample.kouleAttack.target).toBe(sample.opponentId);
-    expect(sample.kouleAttack.vx).toBeGreaterThan(0);
-    expect(sample.score).toBe(0);
-  }
-  const last = results.at(-1);
-  await expect.poll(() => page.evaluate(({ id }) => window.koulesGame.view.views.get(id)?.position.x, last)).toBe(last.x);
-  await expect(page.locator("#balls-left")).toHaveText("2");
-});
-
-test("Koules weigh players and traitors while bonuses transfer only on destruction", async ({ page }) => {
-  await page.getByRole("button", { name: "Launch mission" }).click();
-  const ids = await page.evaluate(() => {
+  const id = await page.evaluate(() => {
     const engine = window.koulesGame.gameEngine;
     engine.clearGame();
-    engine.gameState = "paused";
-    engine.createGameObject({ type: "rocket", playerId: 0, x: 550, y: 360 });
-    const hunter = engine.createGameObject({ type: "ball_small", x: 400, y: 360 });
-    const traitor = engine.createGameObject({ type: "ball_small", upgrade: "M", x: 650, y: 360 });
-    engine.updatePhysics(1 / 25);
-    engine.notify();
-    return { hunterId: hunter.id, traitorId: traitor.id, hunterVx: hunter.vx, traitorVx: traitor.vx,
-      hunterTarget: hunter.targetId, traitorTarget: traitor.targetId, shipId: engine.rockets[0].id };
+    engine.createGameObject({ type: "rocket", playerId: 0, x: 480, y: 360 });
+    engine.random = () => 0.999;
+    return engine.createGameObject({ type: "ball_small", upgrade: "A", x: 700, y: 360 }).id;
   });
-  expect(ids.hunterVx).toBeGreaterThan(0);
-  expect(ids.hunterTarget).toBe(ids.shipId); // The nearby player beats the more distant traitor.
-  expect(ids.traitorVx).toBeLessThan(0);
-  expect(ids.traitorTarget).toBe(ids.shipId);
-  await expect.poll(() => page.evaluate(({ traitorId }) => window.koulesGame.view.views.get(traitorId)?.userData.body.children[0].material.color.getHex(), ids)).toBe(0x54b6ff);
-  await page.evaluate(({ hunterId, traitorId }) => {
+  await expect.poll(() => page.evaluate(() => window.koulesGame.gameEngine.rockets[0].acceleration), { timeout: 5000, intervals: [25] }).toBeCloseTo(1.33);
+  const state = await page.evaluate((id) => {
     const engine = window.koulesGame.gameEngine;
-    const hunter = engine.balls.find((ball) => ball.id === hunterId);
-    const traitor = engine.balls.find((ball) => ball.id === traitorId);
-    hunter.x = traitor.x - 15;
-    hunter.y = traitor.y;
-    engine.random = () => { throw new Error("Theft must not roll for another bonus"); };
-    engine.checkCollisions();
-  }, ids);
-  await expect.poll(() => page.evaluate(({ hunterId, traitorId }) => [hunterId, traitorId].map((id) => window.koulesGame.view.views.get(id)?.userData.body.children[0].material.color.getHex()), ids)).toEqual([0x7f9aae, 0x54b6ff]);
-  const state = await page.evaluate(({ hunterId, traitorId }) => {
-    const engine = window.koulesGame.gameEngine;
-    return {
-      masses: [hunterId, traitorId].map((id) => engine.balls.find((ball) => ball.id === id).mass),
-      playerMass: engine.rockets[0].mass,
-      score: engine.score,
-    };
-  }, ids);
-  expect(state.masses[0]).toBe(3);
-  expect(state.masses[1]).toBeCloseTo(3.8);
-  expect(state.playerMass).toBe(4);
-  expect(state.score).toBe(0);
-  await expect(page.locator("#notification")).toBeHidden();
-  await expect(page.locator("#pilot-upgrades, .upgrade-legend")).toHaveCount(0);
-  await page.evaluate(({ traitorId }) => {
-    const engine = window.koulesGame.gameEngine;
-    engine.destroyObject(engine.balls.find((ball) => ball.id === traitorId), "wall");
-  }, ids);
-  expect(await page.evaluate(() => window.koulesGame.gameEngine.rockets[0].mass)).toBe(4);
-  await expect.poll(() => page.evaluate(({ hunterId, traitorId }) => {
-    const { gameEngine: engine, view } = window.koulesGame;
-    return {
-      hunterColor: view.views.get(hunterId)?.userData.body.children[0].material.color.getHex(),
-      hunterMass: engine.balls.find((ball) => ball.id === hunterId).mass,
-      traitorRemoved: !view.views.has(traitorId),
-    };
-  }, ids)).toEqual({ hunterColor: 0x54b6ff, hunterMass: 3.8, traitorRemoved: true });
-  await expect(page.locator("#score")).toHaveText("000005");
-  await page.evaluate(({ hunterId }) => {
-    const engine = window.koulesGame.gameEngine;
-    const hunter = engine.balls.find((ball) => ball.id === hunterId);
-    const ship = engine.rockets[0];
-    hunter.x = ship.x + 12;
-    hunter.y = ship.y;
-    engine.handleCollision(ship, hunter);
-    if (ship.mass !== 4 || hunter.upgrade !== "M") throw new Error("Ship contact must not pay a live carrier");
-    engine.destroyObject(hunter, "wall");
-  }, ids);
-  expect(await page.evaluate(() => window.koulesGame.gameEngine.rockets[0].mass)).toBeCloseTo(4.8);
-  await expect(page.locator("#score")).toHaveText("000020");
-  await expect(page.locator("#notification")).toBeHidden();
+    engine.pause();
+    const ball = engine.balls.find((ball) => ball.id === id);
+    return { upgrade: ball.upgrade, live: ball.live, score: engine.score, ship: engine.rockets[0].live };
+  }, id);
+  expect(state).toEqual({ upgrade: null, live: true, score: 10, ship: true });
 });

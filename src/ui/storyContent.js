@@ -18,25 +18,24 @@ const SECTOR_STORIES = new Map([
     title: "Flight school is closed.",
     paragraphs: [
       "Congratulations. Your training has been replaced by this transmission.",
-      "Up gives thrust. Left and right turn. Down flips your ship and fires the engine. Release thrust to settle; brake when your confidence exceeds your ability.",
+      "Point and go: your ship faces whichever way you press, diagonals included, and fires its engine while you hold. Release to settle; brake when your confidence exceeds your ability. Purists can choose rotate steering from the menu.",
       "Push the balls out. Stay away from walls and black holes. The repair department has requested that you stop existing near either.",
     ],
   }],
   [3, {
-    title: "Deserters welcome.",
+    title: "Returns department.",
     paragraphs: [
-      "Some Koules have reconsidered their career choices. You may have noticed a few green and blue faces in the crowd.",
-      "They have also reconsidered their targets. Deserters attack both your ship and ordinary Koules. Their old colleagues divide their attention between you and the deserters. Nobody here is fully on your side.",
-      "The green ones give your ship more acceleration. The blue ones bring extra mass: stronger shoves, less recoil.",
-      "Send them into a wall or a black hole to claim what they carry. The last one to give them a shove gets the delivery. Friendship has a short warranty.",
-      "Their old colleagues have noticed. Ordinary Koules hunt the deserters, too. If a Koule lands the last shove before a deserter is destroyed, it inherits the bonus and wears the colors next. Try to collect before the office politics catch up.",
+      "Not every Koule takes the wall gracefully. Some bounce back green or blue, still chasing you and now carrying spare parts.",
+      "Touch one to collect. Green brings more acceleration. Blue brings extra mass: stronger shoves, less recoil.",
+      "A collected Koule goes back to ordinary work. It still has to leave the sector, and it may come back colored again.",
+      "Upgrades last until the sector ends. Flight control calls this a loan.",
     ],
   }],
   [7, {
     title: "The empty parts bite.",
     paragraphs: [
       "Navigation has approved this region for black-hole formation. Nobody remembers asking navigation.",
-      "From this sector, holes can join the reinforcements. Well-equipped crews may find one already waiting. A warning ring marks later arrivals. Move clear before one forms.",
+      "From this sector, holes can join the reinforcements. A warning ring marks each arrival. Move clear before one forms.",
       "Holes do not pull you in. They wait for you to make your own arrangements. Lead the pursuing balls toward one, then take a different route yourself.",
     ],
   }],
@@ -45,7 +44,7 @@ const SECTOR_STORIES = new Map([
     paragraphs: [
       "Flight control has reviewed your progress and promoted you to the same job, farther from home.",
       "Keep an eye out for your green and blue acquaintances. The crew’s score and lives are shared; each pilot’s improvements are their own.",
-      "Keep at least one ship flying. Losing the last one also loses the crew’s upgrades. Accounting calls this a fresh start.",
+      "Keep at least one ship flying. Losing the last one also loses the crew’s upgrades, and every sector starts you fresh. Accounting calls this efficiency.",
     ],
   }],
   [20, {
@@ -53,7 +52,7 @@ const SECTOR_STORIES = new Map([
     paragraphs: [
       "The Dark Applepolisher has doubled the invoice. Earth has forwarded it to an address that does not exist.",
       "You have lasted longer than the original flight plan, the backup flight plan, and the person who wrote them.",
-      "Keep your upgrades. Watch your recoil. There is still room in the universe for a very small ship.",
+      "Grab what bounces back. Watch your recoil. There is still room in the universe for a very small ship.",
     ],
   }],
   [30, {
@@ -70,7 +69,7 @@ const HEAVY_STORY = {
   title: "Heavy company.",
   paragraphs: [
     "The Dark Applepolisher has sent heavy balls. They are bigger, harder to shove, and unimpressed by your previous achievements.",
-    "Heavy balls can now join delayed reinforcements. Well-equipped crews may find one in the starting formation. Watch the gold arrival rings for more company. Your mass upgrades will help, but mind the recoil.",
+    "Heavy balls can now join delayed reinforcements. Watch the gold arrival rings for company. Blue upgrades will help, but mind the recoil.",
     "Clear the sector quickly. The enemy’s idea of a fair fight is to send another meeting invitation.",
   ],
 };
@@ -80,8 +79,8 @@ export function getSectorStory(level, playerCount = 1) {
   const story = level === heavySector ? HEAVY_STORY : level === 91 ? {
     title: "The welcoming committee.",
     paragraphs: [
-      "Heavy balls have stopped waiting for an invitation. They now join every starting formation, whatever upgrades you carry.",
-      "You know their weight by now. Keep your upgrades, leave room behind you, and make the first shove count.",
+      "Heavy balls have stopped waiting for an invitation. They now join every starting formation.",
+      "You know their weight by now. Collect early, leave room behind you, and make the first shove count.",
     ],
   } : SECTOR_STORIES.get(level);
   return story ? {

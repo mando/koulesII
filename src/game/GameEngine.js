@@ -5,6 +5,8 @@ import { selectKouleTarget, getKouleSteering } from "./steering.js";
 export const WORLD = { width: 960, height: 720 };
 export const PHYSICS_STEP = 1 / 120;
 export const PLAYER_COLORS = [0x54c7ff, 0xff6b7c, 0x89e6a4, 0xffcf70, 0xc49bff];
+export const LETTER_COLORS = { A: 0x62ed96, M: 0x54b6ff };
+export const CONTROL_MODES = ["direct", "rotate"];
 
 // Koules 1.4 Medium: 25 Hz, accel=1.2, SLOWDOWN=0.8, ROTSTEP=10°, GUMM=20.
 // Scale movement from its 640-wide arena into world units per second. Match the
@@ -23,10 +25,12 @@ const MOTION_RESPONSE_SCALE = DAMPING_RATE / ORIGINAL_HZ * ORIGINAL_DRAG / (1 - 
 // Bumps happen after drag in the source, so their first movement is undamped.
 const COLLISION_KICK = 20 * ORIGINAL_HZ * WORLD_SCALE / ORIGINAL_DRAG;
 const BASE_ACCELERATION = 1.2;
+// Letter balls follow the original cooperative create_letter(): an ordinary
+// Koule knocked into a wall returns as A 25% of the time and as M 25%.
 const MASS_BONUS = 0.8;
 const ACCELERATION_BONUS = 0.13;
-const COLLISION_COLOR_CHANGE_CHANCE = 0.01;
-const DESTRUCTION_COLOR_CHANGE_CHANCE = 0.2;
+const LETTER_CHANCE = { A: 0.25, M: 0.25 };
+const LETTER_POINTS = 10;
 const SHIP_START_CLEARANCE = 150;
 const CREW_START_SPACING = 130;
 const TYPES = {
@@ -46,15 +50,13 @@ export class GameEngine {
     this.rockets = [];
     this.balls = [];
     this.holes = [];
-    this.kouleContacts = new Map();
     this.gameState = "menu";
+    this.controlMode = "direct";
     this.level = 1;
     this.score = 0;
     this.lives = 3;
     this.nextLifeAt = 500;
     this.playerCount = 1;
-    this.rocketMasses = Array(5).fill(4); // Base mass plus earned upgrades, excluding sector assistance.
-    this.rocketAccelerations = Array(5).fill(BASE_ACCELERATION);
     this.accumulator = 0;
     this.nextObjectId = 0;
     this.nextSpawnId = 0;
@@ -86,8 +88,6 @@ export class GameEngine {
     this.score = 0;
     this.lives = 3;
     this.nextLifeAt = 500;
-    this.rocketMasses.fill(4);
-    this.rocketAccelerations.fill(BASE_ACCELERATION);
     this.initLevel();
     this.gameState = "running";
     this.playSound("gameStart");
@@ -99,15 +99,12 @@ export class GameEngine {
     this.rockets = [];
     this.balls = [];
     this.holes = [];
-    this.kouleContacts.clear();
     this.pendingSpawns = [];
     this.sectorElapsed = 0;
     this.sectorTicks = 0;
     this.spawnAccumulator = 0;
     this.pressureKey = null;
-    this.sectorPlan = getSectorPlan(this.level, this.playerCount, this.rocketMasses.map((mass, id) => ({
-      mass, acceleration: this.rocketAccelerations[id],
-    })));
+    this.sectorPlan = getSectorPlan(this.level, this.playerCount);
     this.accumulator = 0;
     this.inputManager.resetKeys();
     this.emit("clear");
@@ -134,7 +131,6 @@ export class GameEngine {
         Math.atan2(position.x - center.x, center.y - position.y));
     });
     const initialTypes = [
-      ...Array(this.sectorPlan.initialHoles).fill("hole"),
       ...Array(this.sectorPlan.initialHeavy).fill("ball_large"),
       ...Array(this.sectorPlan.initialSmall).fill("ball_small"),
     ];
@@ -149,13 +145,16 @@ export class GameEngine {
   }
 
   createRocket(position, playerId, rotation) {
+    // Every ship starts a sector, restart, or replacement life with base stats,
+    // as in the original: letter upgrades last only for the current sector.
     const startingMass = getStartingShipMass(this.level);
     return this.createGameObject({
-      type: "rocket", ...position, playerId, rotation,
-      mass: startingMass + (this.rocketMasses[playerId] - 4),
-      baseMass: startingMass,
-      acceleration: this.rocketAccelerations[playerId],
+      type: "rocket", ...position, playerId, rotation, mass: startingMass, baseMass: startingMass,
     });
+  }
+
+  setControlMode(mode) {
+    this.controlMode = CONTROL_MODES.includes(mode) ? mode : "direct";
   }
 
   respawnShips() {
@@ -228,16 +227,12 @@ export class GameEngine {
       id: this.nextObjectId++, type, ...TYPES[type],
       x: 0, y: 0, vx: 0, vy: 0, fx: 0, fy: 0,
       rotation: 0, playerId: -1, live: true, thrusting: false, reverseHeld: false,
-      acceleration: BASE_ACCELERATION, upgrade: null,
-      hasChangedColor: false,
-      lastHitPlayerId: null,
-      lastHitObjectId: null,
-      targetId: null,
+      acceleration: BASE_ACCELERATION,
+      // Letter balls ("A" or "M") are physically ordinary Koules carrying a pickup.
+      upgrade: type.startsWith("ball_") && upgrade in LETTER_CHANCE ? upgrade : null,
       baseMass: TYPES[type].mass,
-      baseAcceleration: BASE_ACCELERATION,
       ...config,
     };
-    if (upgrade) this.changeKouleColor(obj, upgrade);
     this.objects.push(obj);
     if (type === "rocket") this.rockets.push(obj);
     else if (type === "hole") this.holes.push(obj);
@@ -268,7 +263,6 @@ export class GameEngine {
       this.checkCollisions();
       remaining -= delta;
     }
-    this.persistUpgrades();
     this.checkGameState();
     if (this.gameState === "running") this.updateReinforcements(seconds);
   }
@@ -340,14 +334,27 @@ export class GameEngine {
     this.rockets.forEach((rocket) => {
       if (!rocket.live) return;
       const controls = this.inputManager.getPlayerControls(rocket.playerId);
-      rocket.rotation += ((controls.right ? 1 : 0) - (controls.left ? 1 : 0)) * TURN_SPEED * seconds;
-      // Reverse once per press, then keep thrusting along the new heading.
+      // Always drain queued flips so a press made while steering directly
+      // cannot fire later after switching to rotate mode.
       const reversePresses = this.inputManager.consumeReversePresses?.(rocket.playerId)
         ?? (controls.down && !rocket.reverseHeld ? 1 : 0);
-      rocket.rotation += reversePresses * Math.PI;
       rocket.reverseHeld = Boolean(controls.down);
-      rocket.rotation = (rocket.rotation + Math.PI * 2) % (Math.PI * 2);
-      const forward = controls.up || controls.down ? 1 : 0;
+      let forward;
+      if (this.controlMode === "rotate") {
+        rocket.rotation += ((controls.right ? 1 : 0) - (controls.left ? 1 : 0)) * TURN_SPEED * seconds;
+        // Reverse once per press, then keep thrusting along the new heading.
+        rocket.rotation += reversePresses * Math.PI;
+        forward = controls.up || controls.down ? 1 : 0;
+      } else {
+        // The original's default keyboard mode: the held keys pick one of eight
+        // headings, which the ship takes at once while it thrusts. Opposing
+        // keys cancel; with nothing held, the ship keeps its last heading.
+        const dx = (controls.right ? 1 : 0) - (controls.left ? 1 : 0);
+        const dy = (controls.down ? 1 : 0) - (controls.up ? 1 : 0);
+        forward = dx || dy ? 1 : 0;
+        if (forward) rocket.rotation = Math.atan2(dx, -dy);
+      }
+      rocket.rotation = (rocket.rotation % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
       const thrust = THRUST_ACCELERATION * rocket.acceleration / BASE_ACCELERATION * rocket.mass;
       const sin = Math.sin(rocket.rotation);
       const cos = Math.cos(rocket.rotation);
@@ -370,7 +377,7 @@ export class GameEngine {
     this.objects.forEach((obj) => {
       if (!obj.live || obj.type === "hole") return;
       if (obj.type === "ball_small" || obj.type === "ball_large") {
-        const target = selectKouleTarget(obj, this.balls, this.rockets) || { x: WORLD.width / 2, y: WORLD.height / 2 };
+        const target = selectKouleTarget(obj, this.rockets) || { x: WORLD.width / 2, y: WORLD.height / 2 };
         const steering = getKouleSteering(obj, target);
         const thrust = THRUST_ACCELERATION * obj.acceleration / BASE_ACCELERATION * obj.mass;
         obj.fx = steering.x * thrust;
@@ -391,11 +398,6 @@ export class GameEngine {
   }
 
   checkCollisions() {
-    // An ongoing contact gets one roll, regardless of physics substeps. Require
-    // a small separation before allowing another roll, avoiding contact jitter.
-    for (const [key, [a, b]] of this.kouleContacts) {
-      if (!a.live || !b.live || this.distance(a, b) > a.radius + b.radius + 0.01) this.kouleContacts.delete(key);
-    }
     for (let i = 0; i < this.objects.length; i++) {
       for (let j = i + 1; j < this.objects.length; j++) {
         const a = this.objects[i];
@@ -416,17 +418,10 @@ export class GameEngine {
       hole.mass += victim.mass;
       return;
     }
+    // A ship collects a letter ball on contact, then bumps it like any Koule.
     const ship = a.type === "rocket" ? a : b.type === "rocket" ? b : null;
     const ball = ship === a ? b : a;
-    if (ship && ball.type.startsWith("ball_")) {
-      ball.lastHitPlayerId = ship.playerId;
-      ball.lastHitObjectId = ship.id;
-    }
-    if (!ship) {
-      a.lastHitObjectId = b.id;
-      b.lastHitObjectId = a.id;
-      this.handleKouleContact(a, b);
-    }
+    if (ship && ball.upgrade) this.collectLetter(ship, ball);
     const { nx, ny, overlap } = contact;
     const totalMass = a.mass + b.mass;
     a.x -= nx * overlap * b.mass / totalMass;
@@ -443,139 +438,68 @@ export class GameEngine {
     this.playSound("collision");
   }
 
-  handleKouleContact(a, b) {
-    if (!a.live || !b.live || !a.type.startsWith("ball_") || !b.type.startsWith("ball_")) return;
-    const key = a.id < b.id ? `${a.id}:${b.id}` : `${b.id}:${a.id}`;
-    if (this.kouleContacts.has(key)) return;
-    this.kouleContacts.set(key, [a, b]);
-    // A carrier keeps its bonus until destruction. Random betrayal applies
-    // only to contacts between ordinary Koules.
-    if (a.upgrade || b.upgrade) return;
-    const eligible = [a, b].filter((ball) => !ball.hasChangedColor && !ball.upgrade);
-    if (!eligible.length || this.random() >= COLLISION_COLOR_CHANGE_CHANCE) return;
-    const ball = eligible.length === 1 ? eligible[0] : eligible[Math.floor(this.random() * eligible.length)];
-    this.changeKouleColor(ball, this.random() < 0.5 ? "M" : "A");
+  collectLetter(ship, ball) {
+    const upgrade = ball.upgrade;
+    if (upgrade === "M") ship.mass += MASS_BONUS;
+    else ship.acceleration += ACCELERATION_BONUS;
+    ball.upgrade = null; // Back to an ordinary Koule, which can drop another letter later.
+    this.addScore(LETTER_POINTS);
+    this.playSound("powerUp");
+    this.emit("effect", { x: ball.x, y: ball.y, color: LETTER_COLORS[upgrade], count: 12 });
+    this.emit("upgradeCollected", {
+      playerId: ship.playerId, upgrade, mass: ship.mass, acceleration: ship.acceleration,
+    });
   }
 
-  changeKouleColor(ball, upgrade) {
-    if (!ball.live || !ball.type.startsWith("ball_") || ball.hasChangedColor || ball.upgrade) return;
-    if (upgrade !== "M" && upgrade !== "A") return;
-    if (upgrade === "M") ball.mass += MASS_BONUS;
-    else ball.acceleration += ACCELERATION_BONUS;
-    ball.upgrade = upgrade;
-    ball.hasChangedColor = true;
+  rollLetter() {
+    const roll = this.random();
+    if (roll < LETTER_CHANCE.A) return "A";
+    if (roll < LETTER_CHANCE.A + LETTER_CHANCE.M) return "M";
+    return null;
   }
 
-  transferKouleBonus(source, target) {
-    const upgrade = source.upgrade;
-    if (source.live || (upgrade !== "M" && upgrade !== "A") || !target.live || source === target) return false;
-    const toShip = target.type === "rocket";
-    if (!toShip && (!target.type.startsWith("ball_") || target.upgrade)) return false;
-    if (upgrade === "M") {
-      target.mass += Math.max(0, source.mass - source.baseMass);
-      source.mass = source.baseMass;
-    } else {
-      target.acceleration += Math.max(0, source.acceleration - source.baseAcceleration);
-      source.acceleration = source.baseAcceleration;
+  makeLetterBall(ball, upgrade) {
+    // Like the source's destroy(), the Koule survives the wall: it returns just
+    // inside the arena with its outward velocity reversed, as a small letter ball.
+    const { radius, mass } = TYPES.ball_small;
+    if (ball.x <= ball.radius) {
+      ball.x = radius + 1;
+      ball.vx = Math.abs(ball.vx);
+    } else if (ball.x >= WORLD.width - ball.radius) {
+      ball.x = WORLD.width - radius - 1;
+      ball.vx = -Math.abs(ball.vx);
     }
-    source.upgrade = null;
-    source.hasChangedColor = true;
-    if (!toShip) {
-      target.upgrade = upgrade;
-      target.hasChangedColor = true;
+    if (ball.y <= ball.radius) {
+      ball.y = radius + 1;
+      ball.vy = Math.abs(ball.vy);
+    } else if (ball.y >= WORLD.height - ball.radius) {
+      ball.y = WORLD.height - radius - 1;
+      ball.vy = -Math.abs(ball.vy);
     }
-    return true;
+    Object.assign(ball, { type: "ball_small", radius, mass, baseMass: mass, upgrade });
   }
 
   destroyObject(obj, cause) {
     if (!obj.live) return;
-    obj.live = false;
-    if (obj.type !== "rocket") {
-      this.awardDestructionBonus(obj);
-      // Fewer new bonuses: 10% A, 10% M, 80% none. A Koule can randomly
-      // change only once; inherited bonuses cannot create replacement drops.
-      let upgrade = null;
-      if (!obj.upgrade && !obj.hasChangedColor) {
-        const roll = this.random();
-        if (roll < DESTRUCTION_COLOR_CHANGE_CHANCE) upgrade = roll < DESTRUCTION_COLOR_CHANGE_CHANCE / 2 ? "A" : "M";
-      }
-      if (upgrade) this.spawnUpgrade(obj, upgrade, cause);
-      this.addScore((obj.type === "ball_large" ? 10 : 5) * (cause === "hole" ? 2 : 1));
-    }
+    const isBall = obj.type.startsWith("ball_");
+    const points = isBall ? (obj.type === "ball_large" ? 10 : 5) * (cause === "hole" ? 2 : 1) : 0;
+    const impact = { x: obj.x, y: obj.y };
+    // Only an ordinary Koule can come back as a letter; a hole swallows it whole.
+    const letter = isBall && cause === "wall" && !obj.upgrade ? this.rollLetter() : null;
+    if (letter) this.makeLetterBall(obj, letter);
+    else obj.live = false;
+    if (points) this.addScore(points);
     this.playSound(obj.type === "rocket" ? "rocketDeath" : cause === "hole" ? "ballInHole" : "objectDeath");
     this.emit("effect", {
-      x: obj.x, y: obj.y,
+      ...impact,
       color: obj.type === "rocket" ? PLAYER_COLORS[obj.playerId] : 0xffbf69, count: 16,
     });
     this.notify();
   }
 
-  spawnUpgrade(source, upgrade, cause) {
-    const margin = TYPES.ball_small.radius + 3;
-    const isSafe = (point) => this.objects.every((obj) =>
-      !obj.live || this.distance(point, obj) > obj.radius + TYPES.ball_small.radius + 4,
-    );
-    let position;
-    // Keep the colored ball near the impact, clear of the wall or absorbing hole.
-    for (let attempt = 0; attempt < 96; attempt++) {
-      const angle = attempt * 2.399963229728653;
-      const radius = Math.ceil(attempt / 12) * 16;
-      const point = {
-        x: Math.max(margin, Math.min(WORLD.width - margin, source.x + Math.cos(angle) * radius)),
-        y: Math.max(margin, Math.min(WORLD.height - margin, source.y + Math.sin(angle) * radius)),
-      };
-      if (isSafe(point)) { position = point; break; }
-    }
-    position ??= this.findPosition(margin, isSafe);
-    const pickup = this.createGameObject({
-      type: "ball_small", ...position, upgrade, vx: source.vx, vy: source.vy,
-      lastHitPlayerId: source.lastHitPlayerId,
-      lastHitObjectId: source.lastHitObjectId,
-    });
-    if (cause === "hole") pickup.vx = pickup.vy = 0;
-    if (cause === "wall") {
-      if (source.x <= source.radius) pickup.vx = Math.abs(pickup.vx);
-      if (source.x >= WORLD.width - source.radius) pickup.vx = -Math.abs(pickup.vx);
-      if (source.y <= source.radius) pickup.vy = Math.abs(pickup.vy);
-      if (source.y >= WORLD.height - source.radius) pickup.vy = -Math.abs(pickup.vy);
-    }
-    return pickup;
-  }
-
-  awardDestructionBonus(ball) {
-    if (ball.live) return;
-    const upgrade = ball.upgrade;
-    if (upgrade !== "M" && upgrade !== "A") return;
-    const playerId = ball.lastHitPlayerId ?? (this.playerCount === 1 ? 0 : null);
-    const recipient = ball.lastHitObjectId === null ?
-      this.rockets.find((rocket) => rocket.live && rocket.playerId === playerId) :
-      this.objects.find((obj) => obj.id === ball.lastHitObjectId);
-    if (!recipient || !this.transferKouleBonus(ball, recipient)) {
-      ball.hasChangedColor = true;
-      ball.upgrade = null;
-      return;
-    }
-    if (recipient.type !== "rocket") return;
-    this.addScore(10);
-    this.persistUpgrades();
-    this.playSound("powerUp");
-    this.emit("upgradeCollected", {
-      playerId: recipient.playerId, upgrade, mass: recipient.mass, acceleration: recipient.acceleration,
-    });
-  }
-
-  persistUpgrades() {
-    this.rockets.forEach((rocket) => {
-      this.rocketMasses[rocket.playerId] = rocket.live ? 4 + Math.max(0, rocket.mass - rocket.baseMass) : 4;
-      this.rocketAccelerations[rocket.playerId] = rocket.live ? rocket.acceleration : BASE_ACCELERATION;
-    });
-  }
-
   checkGameState() {
     if (!this.rockets.some((rocket) => rocket.live)) {
       this.lives--;
-      this.rocketMasses.fill(4);
-      this.rocketAccelerations.fill(BASE_ACCELERATION);
       if (this.lives <= 0) {
         this.gameState = "gameOver";
         this.pendingSpawns = [];
@@ -608,7 +532,6 @@ export class GameEngine {
 
   nextLevel() {
     if (this.gameState !== "levelComplete") return;
-    this.persistUpgrades();
     this.level++;
     this.initLevel();
     this.gameState = "running";
@@ -616,7 +539,6 @@ export class GameEngine {
   }
 
   restartLevel() {
-    this.persistUpgrades();
     this.initLevel();
     this.gameState = "running";
     this.notify();

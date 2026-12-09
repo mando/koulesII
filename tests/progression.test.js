@@ -4,24 +4,16 @@ import { GameEngine, WORLD } from "../src/game/GameEngine.js";
 import { getSectorPlan, getStartingShipMass } from "../src/game/progression.js";
 import { getSectorStory } from "../src/ui/storyContent.js";
 
-function arena(sector = 1, crew = 1, pilots = []) {
+function arena(sector = 1, crew = 1) {
   let seed = 42;
   const random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; };
   const input = { resetKeys() {}, getPlayerControls() { return {}; } };
   const engine = new GameEngine(input, null, random);
   engine.level = sector;
   engine.playerCount = crew;
-  pilots.forEach((pilot, id) => {
-    engine.rocketMasses[id] = pilot.mass;
-    engine.rocketAccelerations[id] = pilot.acceleration;
-  });
   engine.initLevel();
   engine.gameState = "running";
   return engine;
-}
-
-function loadout(massPickups, accelerationPickups = 0) {
-  return { mass: 4 + massPickups * 0.8, acceleration: 1.2 + accelerationPickups * 0.13 };
 }
 
 function pastGrace(engine) {
@@ -37,23 +29,58 @@ test("starting mass follows the original sector assistance curve", () => {
   }
 });
 
-test("sector assistance changes without losing or multiplying earned mass", () => {
+test("every sector and restart starts ships at that sector's assisted mass with no carried upgrades", () => {
   const engine = arena();
-  engine.rockets[0].mass += 1.6;
-  engine.rockets[0].acceleration += 0.13;
   for (const sector of [1, 2, 6, 25, 26, 99]) {
-    engine.persistUpgrades();
+    engine.rockets[0].mass += 1.6;
+    engine.rockets[0].acceleration += 0.13;
     engine.level = sector;
     engine.initLevel();
     for (let restart = 0; restart < 3; restart++) {
+      engine.rockets[0].mass += 0.8;
       engine.restartLevel();
       for (const ship of engine.rockets) {
         assert.equal(ship.baseMass, getStartingShipMass(sector));
-        assert.ok(Math.abs(ship.mass - ship.baseMass - 1.6) < 1e-10);
-        assert.ok(Math.abs(ship.acceleration - 1.33) < 1e-10);
+        assert.equal(ship.mass, ship.baseMass);
+        assert.equal(ship.acceleration, 1.2);
       }
     }
   }
+});
+
+test("starting formations respect unlocks, crew safety, and the 30-object cap", () => {
+  for (const crew of [1, 2, 5]) {
+    for (const sector of [6, 7, 11, 12, 13, 14, 91, 99]) {
+      const engine = arena(sector, crew);
+      assert.equal(engine.holes.length, 0);
+      assert.equal(engine.balls.filter((ball) => ball.type === "ball_large").length, sector >= 91 ? 1 : 0);
+      assert.ok(engine.objects.length <= 30);
+      for (const obj of engine.objects) {
+        assert.ok(obj.x > obj.radius && obj.x < WORLD.width - obj.radius);
+        assert.ok(obj.y > obj.radius && obj.y < WORLD.height - obj.radius);
+        for (const other of engine.objects) {
+          if (obj !== other) assert.ok(engine.distance(obj, other) > obj.radius + other.radius);
+        }
+      }
+    }
+  }
+});
+
+test("collected upgrades never change sector pressure, spawn odds, or the next sector's roster", () => {
+  const plain = arena(14, 2);
+  const engine = arena(14, 2);
+  for (const ship of engine.rockets) { ship.mass += 8; ship.acceleration += 1.3; }
+  assert.deepEqual(engine.sectorPlan, plain.sectorPlan);
+  engine.rockets.forEach((ship) => { ship.live = false; });
+  engine.checkGameState();
+  assert.deepEqual(engine.sectorPlan, plain.sectorPlan);
+  engine.gameState = plain.gameState = "levelComplete";
+  for (const ship of engine.rockets) ship.mass += 8;
+  engine.nextLevel();
+  plain.nextLevel();
+  assert.deepEqual(engine.sectorPlan, plain.sectorPlan);
+  assert.equal(engine.holes.length, 0);
+  assert.ok(engine.balls.every((ball) => ball.type === "ball_small"));
 });
 
 test("solo starting crowds match the original standard-arena sectors", () => {
@@ -92,102 +119,6 @@ test("grace periods shorten from 24s at sector 2 to 8s at 10 and 4.8s at 50", ()
   assert.equal(getSectorPlan(2).graceSeconds, 24);
   assert.equal(getSectorPlan(10).graceSeconds, 8);
   assert.equal(getSectorPlan(50).graceSeconds, 4.8);
-});
-
-test("carried mass, acceleration, and mixed upgrades bring pressure forward within bounds", () => {
-  for (const pilot of [loadout(8), loadout(0, 8), loadout(4, 4)]) {
-    const plan = getSectorPlan(10, 1, [pilot]);
-    assert.equal(plan.pressureTier, 2);
-    assert.equal(plan.graceSeconds, 2.64);
-    assert.ok(plan.reinforcements.find((rule) => rule.type === "hole").roll < 200);
-  }
-  assert.equal(getSectorPlan(10, 1, [loadout(3)]).graceSeconds, 8);
-  assert.equal(getSectorPlan(10, 1, [loadout(4)]).graceSeconds, 4);
-  assert.equal(getSectorPlan(10, 1, [loadout(12)]).graceSeconds, 2);
-  assert.deepEqual(getSectorPlan(99, 1, [loadout(100)]), getSectorPlan(99, 1, [loadout(12)]));
-  assert.ok(getSectorPlan(99, 1, [loadout(100)]).graceSeconds >= 1);
-});
-
-test("pressure uses the strongest active pilot, excluding inactive slots and starter assistance", () => {
-  assert.equal(getSectorPlan(14, 2, [loadout(0), loadout(8)]).pressureTier, 2);
-  assert.equal(getSectorPlan(14, 1, [loadout(0), loadout(8)]).pressureTier, 0);
-  for (const sector of [1, 2, 5, 10, 25]) assert.equal(arena(sector).sectorPlan.pressureTier, 0);
-  assert.deepEqual(getSectorPlan(1, 5, Array(5).fill(loadout(100))), getSectorPlan(1, 5));
-});
-
-test("upgraded starting formations respect unlocks, crew safety, and the 30-object cap", () => {
-  for (const crew of [1, 2, 5]) {
-    for (const sector of [6, 7, 11, 12, 13, 14, 91, 99]) {
-      const engine = arena(sector, crew, Array(crew).fill(loadout(4, 4)));
-      assert.equal(engine.holes.length, sector >= 7 ? 1 : 0);
-      assert.equal(engine.balls.filter((ball) => ball.type === "ball_large").length, sector >= (crew === 1 ? 14 : 12) ? 1 : 0);
-      assert.ok(engine.objects.length <= 30);
-      for (const obj of engine.objects) {
-        assert.ok(obj.x > obj.radius && obj.x < WORLD.width - obj.radius);
-        assert.ok(obj.y > obj.radius && obj.y < WORLD.height - obj.radius);
-        for (const other of engine.objects) {
-          if (obj !== other) assert.ok(engine.distance(obj, other) > obj.radius + other.radius);
-        }
-      }
-      for (const ship of engine.rockets) {
-        assert.ok(engine.holes.every((hole) => engine.distance(ship, hole) > 100 + ship.radius + hole.radius));
-      }
-    }
-  }
-});
-
-test("a strong build meets a heavy ball even when it clears ordinary balls immediately", () => {
-  const engine = arena(13);
-  const ship = engine.rockets[0];
-  for (let i = 0; i < 8; i++) {
-    const pickup = engine.createGameObject({ type: "ball_small", upgrade: i < 4 ? "M" : "A", x: 400, y: 300 });
-    pickup.lastHitPlayerId = ship.playerId;
-    engine.destroyObject(pickup, "wall");
-  }
-  assert.equal(engine.sectorPlan.pressureTier, 0); // Pickups apply pressure next sector.
-  engine.balls.forEach((ball) => { ball.live = false; });
-  engine.checkGameState();
-  engine.nextLevel();
-  assert.equal(engine.level, 14);
-  assert.equal(engine.sectorPlan.pressureTier, 2);
-  assert.equal(engine.holes.length, 1);
-  assert.equal(engine.balls.filter((ball) => ball.type === "ball_large").length, 1);
-  engine.balls.filter((ball) => ball.type === "ball_small").forEach((ball) => { ball.live = false; });
-  engine.checkGameState();
-  assert.equal(engine.gameState, "running");
-  engine.balls.forEach((ball) => { ball.live = false; });
-  engine.checkGameState();
-  assert.equal(engine.gameState, "levelComplete"); // No forced wait for further waves.
-});
-
-test("upgraded spawn chances increase while retaining full arrival warnings and population limits", () => {
-  for (const upgraded of [false, true]) {
-    const engine = arena(7, 1, upgraded ? [loadout(8)] : []);
-    engine.updateReinforcements(engine.sectorPlan.graceSeconds);
-    engine.random = () => 0.004; // Fails the ordinary hole roll, passes the upgraded one.
-    engine.updateReinforcements(1 / 25);
-    const warning = engine.pendingSpawns.find((spawn) => spawn.type === "hole");
-    assert.equal(Boolean(warning), upgraded);
-    if (warning) assert.equal(warning.remaining, 2);
-    assert.equal(engine.sectorPlan.reinforcements.find((rule) => rule.type === "hole").limit, 4);
-  }
-});
-
-test("shared life loss preserves current sector pressure; the next sector uses the reset bonuses", () => {
-  const engine = arena(14, 2, [loadout(8), loadout(0)]);
-  assert.equal(engine.sectorPlan.pressureTier, 2);
-  const plan = engine.sectorPlan;
-  const enemies = [...engine.balls, ...engine.holes];
-  engine.rockets.forEach((ship) => { ship.live = false; });
-  engine.checkGameState();
-  assert.equal(engine.sectorPlan, plan);
-  assert.deepEqual([...engine.balls, ...engine.holes], enemies);
-  assert.deepEqual(engine.rocketMasses, [4, 4, 4, 4, 4]);
-  engine.gameState = "levelComplete";
-  engine.nextLevel();
-  assert.equal(engine.sectorPlan.pressureTier, 0);
-  assert.equal(engine.holes.length, 0);
-  assert.ok(engine.balls.every((ball) => ball.type === "ball_small"));
 });
 
 test("the first sector never generates reinforcements", () => {

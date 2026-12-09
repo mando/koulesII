@@ -25,52 +25,67 @@ For offline play, run `npm run build` and open **`dist/koules-standalone.html`**
 
 ## Controls
 
-**Up** thrusts forward. **Down** flips the ship 180° once per press and thrusts along its new heading while held. **Left/right** rotate without applying thrust. Turning preserves your travel direction, but strong drag quickly settles the ship when you release thrust. The brake remains available as an extra assist.
+Choose **Steering** in the main menu; the setting applies to every pilot and can be changed while paused.
 
-| Pilot | Forward | Flip & thrust | Rotate left / right | Brake |
-| --- | --- | --- | --- | --- |
-| 1 · Blue | ↑ | ↓ | ← / → | Space |
-| 2 · Red | W | S | A / D | Shift |
-| 3 · Green | I | K | J / L | U |
-| 4 · Gold | Numpad 8 | Numpad 2 | Numpad 4 / 6 | Numpad 0 |
-| 5 · Purple | T | G | F / H | R |
+- **Direct** (default, the original’s keyboard mode): the ship instantly faces the direction you press and thrusts while you hold. Press two keys for one of the four diagonals. Opposing keys cancel, and releasing every key keeps the last heading.
+- **Rotate** (the original’s rotation-keyboard option): **Up** thrusts forward, **Left/right** rotate without thrust, and **Down** flips the ship 180° once per press and thrusts along its new heading while held.
+
+Either way, strong drag quickly settles the ship when you release thrust, and the brake remains available as an extra assist.
+
+| Pilot | Up | Left | Down | Right | Brake |
+| --- | --- | --- | --- | --- | --- |
+| 1 · Blue | ↑ | ← | ↓ | → | Space |
+| 2 · Red | W | A | S | D | Shift |
+| 3 · Green | I | J | K | L | U |
+| 4 · Gold | Numpad 8 | Numpad 4 | Numpad 2 | Numpad 6 | Numpad 0 |
+| 5 · Purple | T | F | G | H | R |
 
 - **Esc** pauses or resumes. Losing window focus also pauses the game and releases held keys.
-- **R** restarts the current sector, retaining mission progress. With five pilots, use **Shift+R**, leaving R available as pilot 5’s brake.
+- **R** restarts the current sector, retaining score, lives, and sector; upgrades reset. With five pilots, use **Shift+R**, leaving R available as pilot 5’s brake.
 - **?** toggles mass and speed labels, including black-hole mass. Speed is shown in arena units per second.
 - **Sound on / off** toggles procedural Web Audio effects.
 
 ## Gameplay
 
-Clear all balls to advance. Both ball sizes pursue targets around the arena, falling back toward the center if none remain. Walls destroy balls and ships. Ordinary black holes are passive hazards: they absorb anything that touches them without attracting nearby objects.
+Clear all balls to advance. Every ball chases the nearest living ship, falling back toward the center if none remain. Walls destroy balls and ships. Ordinary black holes are passive hazards: they absorb anything that touches them without attracting nearby objects.
+
+### Letter balls
+
+As in the original, an ordinary ball knocked into a wall survives half the time as a letter ball: **25% green (A)** and **25% blue (M)**. It bounces back just inside the wall, keeps its speed, and still chases the nearest ship. A heavy ball returns as a small letter ball. Touch one with any ship to collect it:
+
+- **Green (A)**: +0.13 acceleration, for a faster ship.
+- **Blue (M)**: +0.8 mass, for harder shoves and less recoil.
+
+Each pickup is worth **10 points**. The collected ball becomes ordinary again; it still has to be cleared and can return as another letter the next time it hits a wall. Letter balls count toward the balls left. A letter ball destroyed before collection is gone for good, and black holes swallow balls without returning letters. Upgrades stack for the rest of the sector. Each new sector, sector restart, and replacement life starts every ship at base stats.
 
 | Action | Small ball | Large ball |
 | --- | --- | --- |
 | Absorbed by a black hole | 10 points | 20 points |
 | Destroyed at a wall | 5 points | 10 points |
+| Letter ball collected | 10 points | — |
 
 Each cleared sector awards **100 bonus points**. Every **500 points** earns another life, including thresholds crossed by a level bonus. A crew shares its score and lives; a life is lost when every ship is destroyed. Replacement ships continue the current sector with its surviving Koules, hazards, and reinforcement timers intact. A new mission resets all progress.
 
 Movement is tuned to Koules 1.4’s Medium settings, converted from its 25 Hz simulation to smooth 120 Hz physics:
 
-- Rotation: **250° per second**.
+- Rotation (rotate steering): **250° per second**. Direct steering changes heading instantly, as the original keyboard mode did.
 - Passive drag: retains **80% of velocity every 40 ms**; speed halves in about **0.124 seconds**.
 - Base sustained thrust: approaches **180 arena units per second** in the **960 × 720** logical arena, scaled from the original’s 640-wide field. There is no hard cap; collision bursts can travel faster.
 - Thrust response: matches the original’s thrust-then-drag-then-move ordering, including its first movement from rest. Fractional ticks preserve that response with smooth rendering and collision detection.
 - Impacts: strong mass-ratio repulsion based on the original `GUMM = 20`, including bumps between stationary overlapping objects. Bump strength is calibrated to the original coasting distance under drag. Routine mass transfer is disabled.
 - Starting mass: the original sector assistance gives a first-sector ship **5.33 mass** instead of the unassisted base **4**, making opening shoves stronger with less recoil. The bonus varies through sector 25 and ends at sector 26.
 
-Black holes still accumulate absorbed mass for debug statistics. Mass affects collision response without reducing thrust acceleration. The Down-to-flip action and optional brake are additions to the original rotation controls.
+Black holes still accumulate absorbed mass for debug statistics. Mass affects collision response without reducing thrust acceleration. The Down-to-flip action and optional brake are additions to the original controls.
 
 Ship starts are randomized on each sector, restart, or replacement life. New sectors reserve at least 150 arena units of clear space beyond each hull before walls or starting enemies. Multiplayer crews start in a randomly positioned formation, with ships spaced apart and pointing outward. Replacement ships find clear positions among the surviving enemies and arrival rings, using a smaller buffer if the crowd requires it. Starting objects do not overlap. Special magnetic holes (`EHOLE`), springs, thieves/finders/stealing chips, inspectors, lunatics, deathmatch, network multiplayer, and touch controls are not implemented.
 
 ## Sector progression
 
-The base roster follows the original cooperative pacing, with extra pressure as crews progress:
+The roster follows the original cooperative pacing. Collected upgrades never change it:
 
 | Sector | Progression |
 | --- | --- |
-| 1 | Four ordinary balls in solo play; no holes, heavy balls, or reinforcements. M and A drops are available. |
+| 1 | Four ordinary balls in solo play; no holes, heavy balls, or reinforcements. Letter balls are available. |
 | 2 onward | Delayed ordinary-ball reinforcements become eligible, subject to density limits. |
 | 7 onward | Passive holes can arrive after the reinforcement grace period. |
 | 14 solo / 12 with a crew | Heavy-ball reinforcements become eligible. They have mass 8 versus an ordinary ball’s 3. |
@@ -80,7 +95,7 @@ Starting crowds grow roughly with the square root of the sector and scale with c
 
 The base reinforcement grace period shrinks from **24 seconds in sector 2**, to **8 seconds in sector 10**, to **4.8 seconds in sector 50**. Afterward, spawn rolls use the original 25 Hz cadence and type-specific population limits.
 
-Later sectors respond to the crew’s progress, with eligible threats sometimes present from the start. Fast clears still advance immediately; there is no mandatory wait for additional waves.
+Fast clears advance immediately; there is no mandatory wait for additional waves.
 
 The arena footer shows the countdown and when reinforcements are active. Pulsing rings mark arrivals **two seconds in advance**. An occupied arrival point cancels that spawn instead of materializing a hazard on top of a ship. Pending enemy balls count toward clearing the sector; pending holes do not. Pausing and story transmissions freeze timers, while a sector restart resets them.
 

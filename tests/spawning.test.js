@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { GameEngine, PHYSICS_STEP, WORLD } from "../src/game/GameEngine.js";
 import { getContact, touchesWall, SHIP_BOUNDING_RADIUS } from "../src/game/collisions.js";
 
-function arena(sector, crew, seed, upgraded = false) {
+function arena(sector, crew, seed) {
   let state = seed;
   const random = typeof seed === "function" ? seed : () => {
     state = (state * 1664525 + 1013904223) >>> 0;
@@ -12,7 +12,6 @@ function arena(sector, crew, seed, upgraded = false) {
   const engine = new GameEngine({ resetKeys() {}, getPlayerControls() { return {}; } }, null, random);
   engine.level = sector;
   engine.playerCount = crew;
-  if (upgraded) engine.rocketMasses.fill(10.4);
   engine.initLevel();
   engine.gameState = "running";
   return engine;
@@ -20,7 +19,7 @@ function arena(sector, crew, seed, upgraded = false) {
 
 function checkClearance(engine) {
   assert.equal(engine.balls.length, engine.sectorPlan.initialSmall + engine.sectorPlan.initialHeavy);
-  assert.equal(engine.holes.length, engine.sectorPlan.initialHoles);
+  assert.equal(engine.holes.length, 0);
   for (const ship of engine.rockets) {
     const wallDistance = Math.min(ship.x, WORLD.width - ship.x, ship.y, WORLD.height - ship.y);
     assert.ok(wallDistance - SHIP_BOUNDING_RADIUS >= 150 - 1e-7);
@@ -44,7 +43,7 @@ test("random starts reserve maneuvering room for every crew and initial enemy ro
   for (let seed = 1; seed <= 20; seed++) {
     for (let crew = 1; crew <= 5; crew++) {
       for (const sector of [1, 7, 14, 99]) {
-        for (const upgraded of [false, true]) checkClearance(arena(sector, crew, seed, upgraded));
+        checkClearance(arena(sector, crew, seed));
       }
     }
   }
@@ -53,14 +52,14 @@ test("random starts reserve maneuvering room for every crew and initial enemy ro
 test("repeated random values still produce full, safely placed late-sector crowds", () => {
   for (const value of [0, 0.5, 0.999999]) {
     for (let crew = 1; crew <= 5; crew++) {
-      for (const sector of [1, 7, 14, 99]) checkClearance(arena(sector, crew, () => value, true));
+      for (const sector of [1, 7, 14, 99]) checkClearance(arena(sector, crew, () => value));
     }
   }
 });
 
 test("sector changes, manual restarts, and lost lives reroll starting positions", () => {
   for (let crew = 1; crew <= 5; crew++) {
-    const engine = arena(14, crew, 42, true);
+    const engine = arena(14, crew, 42);
     const positions = () => engine.rockets.map(({ x, y }) => ({ x, y }));
     let previous = positions();
     engine.restartLevel();
@@ -87,12 +86,11 @@ test("sector changes, manual restarts, and lost lives reroll starting positions"
   }
 });
 
-test("replacement lives preserve the last Koule, hazards, contacts, and sector clocks", () => {
-  const engine = arena(14, 1, 42, true);
+test("replacement lives preserve the last Koule, its letter, hazards, and sector clocks", () => {
+  const engine = arena(14, 1, 42);
   const survivor = engine.balls[0];
   engine.balls.slice(1).forEach((ball) => { ball.live = false; });
-  engine.changeKouleColor(survivor, "A");
-  Object.assign(survivor, { vx: 240, vy: -180, lastHitPlayerId: 0 });
+  Object.assign(survivor, { upgrade: "A", vx: 240, vy: -180 });
   const hole = engine.createGameObject({ type: "hole", x: 80, y: 80, mass: 125 });
   const holeCount = engine.holes.length;
   const arrival = { id: 987, type: "hole", x: 850, y: 600, remaining: 0.75 };
@@ -101,7 +99,6 @@ test("replacement lives preserve the last Koule, hazards, contacts, and sector c
   const state = structuredClone({ survivor, hole, arrival });
   const plan = engine.sectorPlan;
   const objects = engine.objects.filter((obj) => obj.type !== "rocket");
-  const contacts = engine.kouleContacts;
   let clears = 0;
   let losses = 0;
   engine.on("clear", () => clears++);
@@ -124,7 +121,6 @@ test("replacement lives preserve the last Koule, hazards, contacts, and sector c
   assert.equal(engine.spawnAccumulator, 0.01);
   assert.equal(engine.pressureKey, "active");
   assert.equal(engine.accumulator, 0.004);
-  assert.equal(engine.kouleContacts, contacts);
   assert.equal(clears, 0);
   assert.equal(losses, 1);
   objects.forEach((obj) => assert.ok(engine.objects.includes(obj)));
@@ -141,7 +137,7 @@ test("replacement lives preserve the last Koule, hazards, contacts, and sector c
 
 test("crowded-sector respawns keep every enemy in place and avoid occupied arrival rings", () => {
   for (const random of [0, 0.5, 0.999999]) {
-    const engine = arena(99, 5, () => random, true);
+    const engine = arena(99, 5, () => random);
     // Spread the surviving crowd across the arena, removing the opening refuge.
     engine.balls.forEach((ball, id) => {
       ball.x = 80 + (id % 5) * 190;

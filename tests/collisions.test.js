@@ -52,7 +52,7 @@ test("ship contacts match the actual extruded mesh bevel at every edge and rotat
   geometry.dispose();
 });
 
-test("side gaps do not repel Koules or assign destruction credit before hull contact", () => {
+test("side gaps do not repel Koules or collect letters before hull contact", () => {
   for (const rotation of [0, Math.PI / 2, Math.PI, Math.PI * 1.5, 0.73]) {
     for (const [type, gap, contact] of [["ball_small", 20, 15], ["ball_large", 28, 23]]) {
       const engine = arena();
@@ -69,10 +69,9 @@ test("side gaps do not repel Koules or assign destruction credit before hull con
       Object.assign(ball, worldPoint(ship, contact, 0));
       engine.checkCollisions();
       assert.ok(Math.hypot(ship.vx, ship.vy) > 0);
-      assert.equal(ship.acceleration, 1.2);
-      assert.equal(ball.upgrade, "A");
-      assert.equal(ball.lastHitPlayerId, ship.playerId);
-      assert.equal(engine.score, 0);
+      assert.ok(Math.abs(ship.acceleration - 1.33) < 1e-12);
+      assert.equal(ball.upgrade, null);
+      assert.equal(engine.score, 10);
       assert.equal(getContact(ship, ball), null);
     }
   }

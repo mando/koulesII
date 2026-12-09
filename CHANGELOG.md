@@ -4,6 +4,22 @@ All notable changes to KoulesII are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [2026-12-21]
+
+### Added
+- Direct steering, the original Koules keyboard mode, is now the default: the ship instantly faces the pressed direction (including diagonals) and thrusts while held. Opposing keys cancel, and releasing keeps the last heading.
+- A **Steering** menu setting switches every pilot between direct and rotate steering, even while paused. The footer hint and flight manual describe both modes.
+- Letter balls return from the original: an ordinary ball knocked into a wall comes back 25% of the time as green (A) and 25% as blue (M). It bounces just inside the wall and keeps chasing the nearest ship. Touching it grants +0.13 acceleration or +0.8 mass and 10 points, and the ball becomes ordinary again.
+
+### Changed
+- Upgrades now last for the current sector only. Every new sector, sector restart, and replacement life starts ships at base stats, including the original early-sector mass assistance.
+- Balls chase the nearest living ship, as in the original, and ignore other balls.
+- Updated sector transmissions for direct steering and letter balls.
+
+### Removed
+- Traitor Koules: random color changes on ball-to-ball contact, bonuses carried and transferred only on destruction, and ball-versus-ball targeting.
+- Reinforcement pressure that scaled with carried upgrades, including upgrade-triggered starting holes and heavy balls. Sector plans again depend only on the sector and crew size.
+
 ## [2026-12-11]
 
 ### Changed

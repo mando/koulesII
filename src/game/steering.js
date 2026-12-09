@@ -1,24 +1,15 @@
-const TARGET_DISTANCE_BIAS = 50;
-const OPPONENT_PRIORITY = 1.2;
-const TARGET_SWITCH_RATIO = 1.2;
-
-export function selectKouleTarget(koule, balls, rockets) {
+/** Koules hunt the nearest living ship, as in the original update_forces().
+ * Letter balls hunt the same way, which is what brings each pickup to a pilot.
+ */
+export function selectKouleTarget(koule, rockets) {
   let best = null;
-  let bestScore = 0;
-  let current = null;
-  let currentScore = 0;
-  for (const candidate of [...rockets, ...balls]) {
-    if (!candidate.live || candidate === koule) continue;
-    const isPlayer = candidate.type === "rocket";
-    if (!isPlayer && Boolean(candidate.upgrade) === Boolean(koule.upgrade)) continue;
-    const priority = isPlayer ? 1 : OPPONENT_PRIORITY;
-    const score = priority / (Math.hypot(candidate.x - koule.x, candidate.y - koule.y) + TARGET_DISTANCE_BIAS);
-    if (score > bestScore) { best = candidate; bestScore = score; }
-    if (candidate.id === koule.targetId) { current = candidate; currentScore = score; }
+  let bestDistance = Infinity;
+  for (const rocket of rockets) {
+    if (!rocket.live) continue;
+    const distance = Math.hypot(rocket.x - koule.x, rocket.y - koule.y);
+    if (distance < bestDistance) { best = rocket; bestDistance = distance; }
   }
-  const target = current && bestScore <= currentScore * TARGET_SWITCH_RATIO ? current : best;
-  koule.targetId = target?.id ?? null;
-  return target;
+  return best;
 }
 
 export function getKouleSteering(koule, target) {

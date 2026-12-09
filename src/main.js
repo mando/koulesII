@@ -5,7 +5,7 @@ import { AudioManager } from "./audio/AudioManager.js";
 import { MenuSystem } from "./ui/MenuSystem.js";
 import { StorySystem } from "./ui/StorySystem.js";
 import { OPENING_STORY, getSectorStory } from "./ui/storyContent.js";
-import { layout } from "./ui/layout.js";
+import { layout, CONTROL_HINTS } from "./ui/layout.js";
 import "./style.css";
 
 const $ = (id) => document.getElementById(id);
@@ -24,6 +24,7 @@ export class KoulesGame {
       this.menuSystem = new MenuSystem(this);
       this.story = new StorySystem(this);
       this.setupEvents();
+      this.setControlMode($("control-mode").value);
       this.gameEngine.initLevel();
       this.view.sync(this.gameEngine, 0, false);
       $("loading").classList.add("hidden");
@@ -43,6 +44,7 @@ export class KoulesGame {
   setupEvents() {
     const listen = (target, event, callback) => target.addEventListener(event, callback, { signal: this.events.signal });
     listen($("start-game"), "click", () => this.startGame(Number($("player-count").value)));
+    listen($("control-mode"), "change", (event) => this.setControlMode(event.target.value));
     listen($("resume-game"), "click", () => this.resumeGame());
     listen($("show-controls"), "click", () => this.menuSystem.show("controls-menu"));
     listen($("replay-opening"), "click", () => this.showOpening());
@@ -107,6 +109,12 @@ export class KoulesGame {
       this.gameEngine.restartLevel();
       this.notify("Sector restarted");
     }
+  }
+
+  setControlMode(mode) {
+    this.gameEngine.setControlMode(mode);
+    $("control-mode").value = this.gameEngine.controlMode;
+    $("controls-info").innerHTML = CONTROL_HINTS[this.gameEngine.controlMode];
   }
 
   startGame(playerCount) {
