@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { WORLD, PLAYER_COLORS, LETTER_COLORS } from "../game/GameEngine.js";
-import { SHIP_OUTLINE, SHIP_BEVEL_SIZE } from "../game/collisions.js";
+import { SHIP_OUTLINE, SHIP_BEVEL_SIZE, SHIP_BOUNDING_RADIUS } from "../game/collisions.js";
 
 function disposeObject(root) {
   root.traverse((object) => {
@@ -13,6 +13,8 @@ function disposeObject(root) {
   });
   root.removeFromParent();
 }
+
+const SHIP_SHIELD_RADIUS = SHIP_BOUNDING_RADIUS + 6;
 
 function ring(radius, color, opacity = 1) {
   const points = Array.from({ length: 96 }, (_, i) => {
@@ -112,6 +114,11 @@ export class ThreeRenderer {
       flame.visible = false;
       body.add(flame);
       root.userData.flame = flame;
+      // Shown while balls ignore the ship, until it thrusts or the shield ends.
+      const shield = ring(SHIP_SHIELD_RADIUS, PLAYER_COLORS[obj.playerId], 0.7);
+      shield.visible = false;
+      root.add(shield);
+      root.userData.shield = shield;
     } else if (obj.type === "hole") {
       const disc = new THREE.Mesh(new THREE.CircleGeometry(obj.radius, 48), new THREE.MeshBasicMaterial({ color: 0x000104 }));
       disc.position.z = 3;
@@ -196,6 +203,12 @@ export class ThreeRenderer {
       if (obj.type === "rocket") {
         view.userData.flame.visible = engine.gameState === "running" && obj.thrusting;
         view.userData.flame.scale.y = 0.8 + Math.sin(this.time * 45) * 0.25;
+        const { shield } = view.userData;
+        shield.visible = obj.shield > 0;
+        // Pulse steadily, then flicker through the final second.
+        shield.material.opacity = obj.shield > 1 ? 0.45 + Math.sin(this.time * 4) * 0.2 :
+          (Math.sin(this.time * 30) > 0 ? 0.6 : 0.15);
+        shield.scale.setScalar(1 + Math.sin(this.time * 4) * 0.04);
       } else if (obj.type === "hole") {
         view.userData.outer.rotation.z = this.time * 0.6;
         view.userData.accretion.scale.setScalar(1 + Math.sin(this.time * 2.5) * 0.04);
@@ -223,8 +236,9 @@ export class ThreeRenderer {
       let marker = this.spawnViews.get(spawn.id);
       if (!marker) {
         marker = new THREE.Group();
-        const radius = spawn.type === "ball_large" ? 22 : 18;
-        const color = spawn.type === "hole" ? 0xff9070 : spawn.type === "ball_large" ? 0xffcf70 : 0x8cdaec;
+        const radius = spawn.type === "rocket" ? SHIP_SHIELD_RADIUS : spawn.type === "ball_large" ? 22 : 18;
+        const color = spawn.type === "rocket" ? PLAYER_COLORS[spawn.playerId] :
+          spawn.type === "hole" ? 0xff9070 : spawn.type === "ball_large" ? 0xffcf70 : 0x8cdaec;
         const circle = ring(radius, color, 0.8);
         marker.add(circle);
         const cross = new THREE.BufferGeometry().setFromPoints([

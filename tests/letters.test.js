@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { GameEngine, LETTER_COLORS, PHYSICS_STEP, WORLD } from "../src/game/GameEngine.js";
-import { getStartingShipMass } from "../src/game/progression.js";
+import { getStartingShipMass, SPAWN_WARNING_SECONDS } from "../src/game/progression.js";
 import { touchesWall } from "../src/game/collisions.js";
 
 const WORLD_SCALE = WORLD.width / 640;
@@ -192,7 +192,7 @@ test("letters count toward clearing the sector", () => {
   assert.equal(engine.snapshot().remainingBalls, 0);
 });
 
-test("upgrades stack within a sector and reset on the next sector, a restart, and a lost life", () => {
+test("upgrades stack within a sector and reset on the next sector, a restart, and a replacement ship", () => {
   const { engine } = arena();
   engine.startGame({ playerCount: 2 });
   const collectAll = () => {
@@ -217,18 +217,9 @@ test("upgrades stack within a sector and reset on the next sector, a restart, an
   assert.equal(engine.level, 2);
   assertBase();
   collectAll();
-  engine.rockets.forEach((ship) => { ship.live = false; });
-  engine.checkGameState();
-  assert.equal(engine.lives, 2);
+  engine.destroyObject(engine.rockets[0], "wall");
+  engine.updateReinforcements(SPAWN_WARNING_SECONDS);
+  assert.equal(engine.rockets[0].live, true);
+  assert.deepEqual(engine.ships, [4, 5]);
   assertBase();
-});
-
-test("a letter's points can award an extra life", () => {
-  const { engine } = arena();
-  engine.score = 495;
-  const ship = engine.createGameObject({ type: "rocket", playerId: 0, x: 100, y: 100 });
-  touch(engine, ship, engine.createGameObject({ type: "ball_small", upgrade: "A" }));
-  assert.equal(engine.score, 505);
-  assert.equal(engine.lives, 4);
-  assert.equal(engine.nextLifeAt, 1000);
 });

@@ -20,6 +20,7 @@ const SECTOR_STORIES = new Map([
       "Congratulations. Your training has been replaced by this transmission.",
       "Point and go: your ship faces whichever way you press, diagonals included, and fires its engine while you hold. Release to settle; brake when your confidence exceeds your ability. Purists can choose rotate steering from the menu.",
       "Push the balls out. Stay away from walls and black holes. The repair department has requested that you stop existing near either.",
+      "You have five ships per sector. Each new one arrives shielded: the Koules ignore it until you fire the engine. Lose all five and flight control bills you for the sector.",
     ],
   }],
   [3, {
@@ -43,8 +44,8 @@ const SECTOR_STORIES = new Map([
     title: "The weight of the job.",
     paragraphs: [
       "Flight control has reviewed your progress and promoted you to the same job, farther from home.",
-      "Keep an eye out for your green and blue acquaintances. The crew’s score and lives are shared; each pilot’s improvements are their own.",
-      "Keep at least one ship flying. Losing the last one also loses the crew’s upgrades, and every sector starts you fresh. Accounting calls this efficiency.",
+      "Keep an eye out for your green and blue acquaintances. The crew shares one score. Each pilot keeps their own five ships and their own improvements.",
+      "Keep someone flying. When every ship is gone, the whole crew flies the sector again. Every sector starts you fresh. Accounting calls this efficiency.",
     ],
   }],
   [20, {

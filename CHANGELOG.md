@@ -7,16 +7,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [2026-12-21]
 
 ### Added
+- Every pilot has five ships per sector, as in the original cooperative game. A wreck costs only that pilot a ship. The replacement arrives alone after a two-second warning ring in the pilot’s color while the crew plays on, and a pilot with no ships left sits out the sector.
+- Ship shields, from the original: ships start a sector shielded for 4 seconds and replacements for 8. Koules ignore a shielded ship and bumps cannot move it. Firing the engine drops the shield at once, and a pulsing ring shows it.
+- Losing every ship now loses the sector instead of ending the mission. The crew pays 100 points per pilot (never below zero), and a **Retry sector** screen restarts the same sector.
+- Cleared sectors pay 20 points for every ship left, on top of the 100-point sector bonus.
+- The HUD shows each pilot’s ships in their color.
 - Direct steering, the original Koules keyboard mode, is now the default: the ship instantly faces the pressed direction (including diagonals) and thrusts while held. Opposing keys cancel, and releasing keeps the last heading.
 - A **Steering** menu setting switches every pilot between direct and rotate steering, even while paused. The footer hint and flight manual describe both modes.
 - Letter balls return from the original: an ordinary ball knocked into a wall comes back 25% of the time as green (A) and 25% as blue (M). It bounces just inside the wall and keeps chasing the nearest ship. Touching it grants +0.13 acceleration or +0.8 mass and 10 points, and the ball becomes ordinary again.
 
 ### Changed
-- Upgrades now last for the current sector only. Every new sector, sector restart, and replacement life starts ships at base stats, including the original early-sector mass assistance.
-- Balls chase the nearest living ship, as in the original, and ignore other balls.
-- Updated sector transmissions for direct steering and letter balls.
+- Upgrades now last for the current sector only. Every new sector, sector retry or restart, and replacement ship starts at base stats, including the original early-sector mass assistance.
+- Balls chase the nearest unshielded ship, as in the original, and ignore other balls.
+- Updated sector transmissions and the flight manual for direct steering, letter balls, ships, and shields.
 
 ### Removed
+- Shared crew lives, extra lives every 500 points, and game over.
+- Free sector restarts: **R** now costs the same 100 points per pilot as losing the sector.
 - Traitor Koules: random color changes on ball-to-ball contact, bonuses carried and transferred only on destruction, and ball-versus-ball targeting.
 - Reinforcement pressure that scaled with carried upgrades, including upgrade-triggered starting holes and heavy balls. Sector plans again depend only on the sector and crew size.
 

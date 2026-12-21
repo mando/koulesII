@@ -182,6 +182,9 @@ canvas {
 .hud .eyebrow {
   font-size: 8px;
 }
+.ships span + span {
+  margin-left: 0.4em;
+}
 .menu {
   position: absolute;
   inset: 0;

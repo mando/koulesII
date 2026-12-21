@@ -15,7 +15,7 @@ export const layout = `
         <div id="ui-overlay" class="hud hidden">
           <div><span class="eyebrow">SCORE</span><strong id="score">000000</strong></div>
           <div><span class="eyebrow">SECTOR</span><strong id="level">01</strong></div>
-          <div><span class="eyebrow">LIVES</span><strong id="lives">3</strong></div>
+          <div><span class="eyebrow">SHIPS</span><strong id="ships" class="ships">5</strong></div>
           <div><span class="eyebrow">BALLS LEFT</span><strong id="balls-left">4</strong></div>
         </div>
         <section id="main-menu" class="menu hidden" aria-labelledby="menu-title">
@@ -46,18 +46,18 @@ export const layout = `
               <tr><th class="pilot-4">04</th><td>Numpad 8</td><td>4</td><td>2</td><td>6</td><td>0</td></tr>
               <tr><th class="pilot-5">05</th><td>T</td><td>F</td><td>G</td><td>H</td><td>R</td></tr>
             </tbody></table>
-            <p class="manual-notes"><kbd>Esc</kbd> Pause / resume &nbsp; <kbd>R</kbd> Restart sector* &nbsp; <kbd>?</kbd> Debug stats<br><small>*Use Shift + R with five pilots; R is pilot 5’s brake.</small></p>
-            <p class="manual-notes">Small / large balls: 10 / 20 points in a hole, 5 / 10 at a wall. Clear a sector for +100. Every 500 points earns a life. Balls chase ships; impacts repel objects without transferring mass. Black holes absorb on contact, with no gravitational pull.</p>
+            <p class="manual-notes"><kbd>Esc</kbd> Pause / resume &nbsp; <kbd>R</kbd> Restart sector* &nbsp; <kbd>?</kbd> Debug stats<br><small>*Costs the same as losing the sector. Use Shift + R with five pilots; R is pilot 5’s brake.</small></p>
+            <p class="manual-notes">Balls: 5 / 10 points at a wall, 10 / 20 in a hole. A cleared sector pays 100 + 20 per ship left. Each pilot has five ships per sector, each shielded until it thrusts. Losing them all costs 100 points per pilot. Black holes absorb on contact.</p>
             <p class="manual-notes">Early sectors contain ordinary balls. Holes can arrive from sector 7; heavy balls from sector 14 solo or 12 with a crew. After the countdown, reinforcements can appear in warning rings. Move clear before they arrive.</p>
             <button id="back-to-menu" class="secondary-button">← Back to mission</button>
           </div>
         </section>
-        <section id="game-over" class="menu hidden" aria-labelledby="game-over-title"><div class="panel">
-          <span class="eyebrow danger">SIGNAL LOST</span><h2 id="game-over-title">Flight ended.</h2><p>Space always gets the last word.</p><div class="result-score" id="final-score">0</div><span class="eyebrow">FINAL SCORE</span>
-          <button id="play-again" class="primary-button">Fly again <span>↗</span></button><button class="secondary-button return-menu">Main menu</button>
+        <section id="sector-lost" class="menu hidden" aria-labelledby="sector-lost-title"><div class="panel">
+          <span class="eyebrow danger" id="loss-penalty">SECTOR LOST</span><h2 id="sector-lost-title">Out of ships.</h2><p>Flight control has spares. It is billing your score.</p><div class="result-score" id="lost-score">0</div><span class="eyebrow">SCORE</span>
+          <button id="retry-sector" class="primary-button">Retry sector <span>↻</span></button><button class="secondary-button return-menu">Main menu</button>
         </div></section>
         <section id="level-complete" class="menu hidden" aria-labelledby="level-complete-title"><div class="panel">
-          <span class="eyebrow accent">ARENA CLEARED / +100 POINTS</span><h2 id="level-complete-title">Still in orbit.</h2><p>Flight control has another assignment.</p><div class="result-score" id="level-score">0</div>
+          <span class="eyebrow accent" id="level-bonus">ARENA CLEARED / +100 POINTS</span><h2 id="level-complete-title">Still in orbit.</h2><p>Flight control has another assignment.</p><div class="result-score" id="level-score">0</div>
           <button id="next-level" class="primary-button">Next sector <span>↗</span></button><button class="secondary-button return-menu">Main menu</button>
         </div></section>
         <section id="story-screen" class="story-screen hidden" role="dialog" aria-modal="true" aria-labelledby="story-title" tabindex="-1">

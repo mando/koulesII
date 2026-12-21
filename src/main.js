@@ -49,7 +49,7 @@ export class KoulesGame {
     listen($("show-controls"), "click", () => this.menuSystem.show("controls-menu"));
     listen($("replay-opening"), "click", () => this.showOpening());
     listen($("back-to-menu"), "click", () => this.menuSystem.show("main-menu"));
-    listen($("play-again"), "click", () => this.startGame(this.gameEngine.playerCount));
+    listen($("retry-sector"), "click", () => this.retrySector());
     listen($("next-level"), "click", () => {
       this.gameEngine.nextLevel();
       this.beginSector();
@@ -77,14 +77,19 @@ export class KoulesGame {
     this.gameEngine.on("pressureUpdate", (data) => this.updatePressure(data));
     this.gameEngine.on("effect", (data) => this.view.createExplosion(data));
     this.gameEngine.on("clear", () => this.view.clear());
-    this.gameEngine.on("extraLife", (data) => this.notify(`Extra life! ${data.lives} lives · Next at ${data.nextLifeAt} points`));
-    this.gameEngine.on("lifeLost", (data) => this.notify(`Ship lost · ${data.lives} ${data.lives === 1 ? "life" : "lives"} remaining`));
-    this.gameEngine.on("gameOver", (data) => {
-      $("final-score").textContent = data.score.toLocaleString();
-      this.menuSystem.show("game-over");
+    this.gameEngine.on("shipLost", ({ playerId, ships }) => this.notify(this.describeShipLoss(playerId, ships)));
+    this.gameEngine.on("sectorLost", (data) => {
+      clearTimeout(this.notificationTimer);
+      $("notification").classList.add("hidden");
+      $("loss-penalty").textContent = data.penalty ? `SECTOR LOST / −${data.penalty} POINTS` : "SECTOR LOST";
+      $("lost-score").textContent = data.score.toLocaleString();
+      this.menuSystem.show("sector-lost");
       this.updateStatus();
     });
     this.gameEngine.on("levelComplete", (data) => {
+      $("level-bonus").textContent = data.shipBonus ?
+        `ARENA CLEARED / +${data.sectorBonus} + ${data.shipsLeft} ${data.shipsLeft === 1 ? "SHIP" : "SHIPS"} × 20` :
+        `ARENA CLEARED / +${data.sectorBonus} POINTS`;
       $("level-score").textContent = data.score.toLocaleString();
       this.menuSystem.show("level-complete");
       this.updateStatus();
@@ -106,9 +111,20 @@ export class KoulesGame {
       this.displayStats = !this.displayStats;
     } else if (event.key.toLowerCase() === "r" && this.gameEngine.gameState === "running" &&
       (this.gameEngine.playerCount < 5 || event.shiftKey)) {
-      this.gameEngine.restartLevel();
-      this.notify("Sector restarted");
+      const penalty = this.gameEngine.abandonSector();
+      this.notify(penalty ? `Sector restarted · −${penalty} points` : "Sector restarted");
     }
+  }
+
+  describeShipLoss(playerId, ships) {
+    const left = ships === 0 ? "no ships left" : ships === 1 ? "last ship incoming" : `${ships} ships left`;
+    return this.gameEngine.playerCount === 1 ? `Ship lost · ${left}` : `Pilot ${playerId + 1} ship lost · ${left}`;
+  }
+
+  retrySector() {
+    if (this.gameEngine.gameState !== "sectorLost") return;
+    this.gameEngine.restartLevel();
+    this.enterFlight();
   }
 
   setControlMode(mode) {
@@ -182,7 +198,9 @@ export class KoulesGame {
     this.updatePressure(data);
     $("score").textContent = String(data.score).padStart(6, "0");
     $("level").textContent = String(data.level).padStart(2, "0");
-    $("lives").textContent = data.lives;
+    // Solo shows one count; a crew sees each pilot's ships in their color.
+    $("ships").innerHTML = data.ships.length === 1 ? String(data.ships[0]) :
+      data.ships.map((ships, playerId) => `<span class="pilot-${playerId + 1}">${ships}</span>`).join("");
     $("balls-left").textContent = data.remainingBalls;
   }
 
@@ -193,7 +211,7 @@ export class KoulesGame {
   }
 
   updateStatus() {
-    const states = { menu: "AWAITING PILOT", running: "FLIGHT IN PROGRESS", paused: "FLIGHT PAUSED", interlude: "INCOMING TRANSMISSION", gameOver: "SIGNAL LOST", levelComplete: "SECTOR CLEARED" };
+    const states = { menu: "AWAITING PILOT", running: "FLIGHT IN PROGRESS", paused: "FLIGHT PAUSED", interlude: "INCOMING TRANSMISSION", sectorLost: "SECTOR LOST", levelComplete: "SECTOR CLEARED" };
     $("game-status").textContent = states[this.gameEngine.gameState];
   }
 

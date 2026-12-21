@@ -31,6 +31,17 @@ const MASS_BONUS = 0.8;
 const ACCELERATION_BONUS = 0.13;
 const LETTER_CHANCE = { A: 0.25, M: 0.25 };
 const LETTER_POINTS = 10;
+// Cooperative lives follow gameplan.c: each pilot gets five ships per sector and
+// flies them individually. Ships left over pay 20 points each when the sector
+// is cleared; losing every ship costs each pilot 100 points and the sector restarts.
+export const SHIPS_PER_SECTOR = 5;
+const SHIP_BONUS = 20;
+const SECTOR_LOSS_PENALTY = 100;
+const SECTOR_CLEAR_BONUS = 100;
+// Balls ignore a ship, and bumps cannot move it, until it first thrusts or its
+// shield runs out: 100 ticks at sector start and 200 after a replacement arrives.
+export const START_SHIELD_SECONDS = 100 / 25;
+export const ARRIVAL_SHIELD_SECONDS = 200 / 25;
 const SHIP_START_CLEARANCE = 150;
 const CREW_START_SPACING = 130;
 const TYPES = {
@@ -39,6 +50,10 @@ const TYPES = {
   ball_large: { radius: 16, mass: 8 },
   hole: { radius: 12, mass: 100 },
 };
+
+const isBallSpawn = (spawn) => spawn.type.startsWith("ball_");
+// A ship arrival ring must hold the whole hull, which reaches past its radius.
+const spawnRadius = (spawn) => spawn.type === "rocket" ? SHIP_BOUNDING_RADIUS : TYPES[spawn.type].radius;
 
 export class GameEngine {
   constructor(inputManager, audioManager, random = Math.random) {
@@ -54,9 +69,8 @@ export class GameEngine {
     this.controlMode = "direct";
     this.level = 1;
     this.score = 0;
-    this.lives = 3;
-    this.nextLifeAt = 500;
     this.playerCount = 1;
+    this.ships = [SHIPS_PER_SECTOR];
     this.accumulator = 0;
     this.nextObjectId = 0;
     this.nextSpawnId = 0;
@@ -86,8 +100,6 @@ export class GameEngine {
     this.playerCount = Math.max(1, Math.min(5, Math.trunc(playerCount) || 1));
     this.level = 1;
     this.score = 0;
-    this.lives = 3;
-    this.nextLifeAt = 500;
     this.initLevel();
     this.gameState = "running";
     this.playSound("gameStart");
@@ -112,6 +124,7 @@ export class GameEngine {
 
   initLevel() {
     this.clearGame();
+    this.ships = Array(this.playerCount).fill(SHIPS_PER_SECTOR);
     // Keep the crew together so enemy placement always has ample space outside
     // their reserved maneuvering area, even with a full late-sector crowd.
     const formationRadius = this.playerCount === 1 ? 0 : CREW_START_SPACING / (2 * Math.sin(Math.PI / this.playerCount));
@@ -128,7 +141,7 @@ export class GameEngine {
     positions.forEach((position, playerId) => {
       this.createRocket(position, playerId, this.playerCount === 1 ?
         Math.atan2(WORLD.width / 2 - position.x, position.y - WORLD.height / 2) :
-        Math.atan2(position.x - center.x, center.y - position.y));
+        Math.atan2(position.x - center.x, center.y - position.y), START_SHIELD_SECONDS);
     });
     const initialTypes = [
       ...Array(this.sectorPlan.initialHeavy).fill("ball_large"),
@@ -144,55 +157,66 @@ export class GameEngine {
     this.notify();
   }
 
-  createRocket(position, playerId, rotation) {
-    // Every ship starts a sector, restart, or replacement life with base stats,
+  createRocket(position, playerId, rotation, shield = 0) {
+    // Every ship starts a sector, restart, or replacement with base stats,
     // as in the original: letter upgrades last only for the current sector.
     const startingMass = getStartingShipMass(this.level);
-    return this.createGameObject({
-      type: "rocket", ...position, playerId, rotation, mass: startingMass, baseMass: startingMass,
+    const ship = this.createGameObject({
+      type: "rocket", ...position, playerId, rotation, mass: startingMass, baseMass: startingMass, shield,
     });
+    // Keep pilots in order so rockets[n] stays pilot n after replacements.
+    this.rockets.sort((a, b) => a.playerId - b.playerId);
+    return ship;
   }
 
   setControlMode(mode) {
     this.controlMode = CONTROL_MODES.includes(mode) ? mode : "direct";
   }
 
-  respawnShips() {
-    // Keep the arena and its clocks intact; only replace the destroyed crew.
-    this.objects = this.objects.filter((obj) => obj.type !== "rocket");
-    this.rockets = [];
-    this.inputManager.resetKeys();
-    for (let playerId = 0; playerId < this.playerCount; playerId++) {
-      let position;
-      // A moving crowd may no longer have room for the opening clearance.
-      // Relax the buffer when needed, without moving enemies or arrival rings.
-      for (const padding of [SHIP_START_CLEARANCE, 100, 50, 24, 0]) {
-        position = this.tryFindPosition(SHIP_BOUNDING_RADIUS + padding, (point) =>
-          this.objects.every((obj) => !obj.live || this.distance(point, obj) > SHIP_BOUNDING_RADIUS +
-            (obj.type === "rocket" ? SHIP_BOUNDING_RADIUS + Math.min(padding, CREW_START_SPACING - 2 * SHIP_BOUNDING_RADIUS) :
-              obj.radius + padding)) &&
-          this.pendingSpawns.every((spawn) => this.distance(point, spawn) > SHIP_BOUNDING_RADIUS + TYPES[spawn.type].radius + padding),
-        );
-        if (position) break;
-      }
-      if (!position) throw new Error("Unable to find a safe ship respawn position.");
-      const rotation = Math.atan2(WORLD.width / 2 - position.x, position.y - WORLD.height / 2);
-      const ship = this.createRocket(position, playerId, rotation);
-      // Face the longest clear route, preferring the arena center on ties.
-      let bestDistance = -1;
-      for (let direction = 0; direction < 16; direction++) {
-        const heading = rotation + direction * Math.PI / 8;
-        let distance = 0;
-        for (let travel = 12; travel <= 120; travel += 12) {
-          const ahead = { ...ship, rotation: heading,
-            x: ship.x + Math.sin(heading) * travel, y: ship.y - Math.cos(heading) * travel };
-          if (touchesWall(ahead, WORLD) || this.objects.some((obj) => obj !== ship && obj.live && getContact(ahead, obj)) ||
-            this.pendingSpawns.some((spawn) => this.distance(ahead, spawn) <= SHIP_BOUNDING_RADIUS + TYPES[spawn.type].radius)) break;
-          distance = travel;
-        }
-        if (distance > bestDistance) { bestDistance = distance; ship.rotation = heading; }
-      }
+  queueShipArrival(playerId) {
+    // Like the source's creator_rocket(), a replacement materializes after the
+    // same two-second warning as reinforcements, while the arena keeps moving.
+    let position;
+    // A moving crowd may no longer have room for the opening clearance.
+    // Relax the buffer when needed, without moving enemies or arrival rings.
+    for (const padding of [SHIP_START_CLEARANCE, 100, 50, 24, 0]) {
+      position = this.tryFindPosition(SHIP_BOUNDING_RADIUS + padding, (point) =>
+        this.objects.every((obj) => !obj.live || this.distance(point, obj) > SHIP_BOUNDING_RADIUS +
+          (obj.type === "rocket" ? SHIP_BOUNDING_RADIUS + Math.min(padding, CREW_START_SPACING - 2 * SHIP_BOUNDING_RADIUS) :
+            obj.radius + padding)) &&
+        this.pendingSpawns.every((spawn) => this.distance(point, spawn) > SHIP_BOUNDING_RADIUS + spawnRadius(spawn) +
+          (spawn.type === "rocket" ? Math.min(padding, CREW_START_SPACING - 2 * SHIP_BOUNDING_RADIUS) : padding)),
+      );
+      if (position) break;
     }
+    if (!position) throw new Error("Unable to find a safe ship arrival position.");
+    const spawn = { id: this.nextSpawnId++, type: "rocket", playerId, ...position, remaining: SPAWN_WARNING_SECONDS };
+    this.pendingSpawns.push(spawn);
+    return spawn;
+  }
+
+  landShip({ x, y, playerId }) {
+    // Swap out the pilot's wrecked ship; its replacement starts at rest.
+    this.objects = this.objects.filter((obj) => obj.type !== "rocket" || obj.playerId !== playerId);
+    this.rockets = this.rockets.filter((obj) => obj.playerId !== playerId);
+    const rotation = Math.atan2(WORLD.width / 2 - x, y - WORLD.height / 2);
+    const ship = this.createRocket({ x, y }, playerId, rotation, ARRIVAL_SHIELD_SECONDS);
+    // Face the longest clear route, preferring the arena center on ties.
+    let bestDistance = -1;
+    for (let direction = 0; direction < 16; direction++) {
+      const heading = rotation + direction * Math.PI / 8;
+      let distance = 0;
+      for (let travel = 12; travel <= 120; travel += 12) {
+        const ahead = { ...ship, rotation: heading,
+          x: ship.x + Math.sin(heading) * travel, y: ship.y - Math.cos(heading) * travel };
+        if (touchesWall(ahead, WORLD) || this.objects.some((obj) => obj !== ship && obj.live && getContact(ahead, obj)) ||
+          this.pendingSpawns.some((spawn) => this.distance(ahead, spawn) <= SHIP_BOUNDING_RADIUS + spawnRadius(spawn))) break;
+        distance = travel;
+      }
+      if (distance > bestDistance) { bestDistance = distance; ship.rotation = heading; }
+    }
+    this.emit("shipArrived", { playerId, ships: this.ships[playerId] });
+    return ship;
   }
 
   distance(a, b) {
@@ -226,7 +250,7 @@ export class GameEngine {
     const obj = {
       id: this.nextObjectId++, type, ...TYPES[type],
       x: 0, y: 0, vx: 0, vy: 0, fx: 0, fy: 0,
-      rotation: 0, playerId: -1, live: true, thrusting: false, reverseHeld: false,
+      rotation: 0, playerId: -1, live: true, thrusting: false, reverseHeld: false, shield: 0,
       acceleration: BASE_ACCELERATION,
       // Letter balls ("A" or "M") are physically ordinary Koules carrying a pickup.
       upgrade: type.startsWith("ball_") && upgrade in LETTER_CHANCE ? upgrade : null,
@@ -270,7 +294,7 @@ export class GameEngine {
   canSpawnAt(point, type, padding = 24) {
     const radius = TYPES[type].radius;
     return this.objects.every((obj) => !obj.live || this.distance(point, obj) > radius + obj.radius + padding) &&
-      this.pendingSpawns.every((spawn) => this.distance(point, spawn) > radius + TYPES[spawn.type].radius + padding);
+      this.pendingSpawns.every((spawn) => this.distance(point, spawn) > radius + spawnRadius(spawn) + padding);
   }
 
   queueReinforcement(type) {
@@ -294,9 +318,12 @@ export class GameEngine {
       return false;
     });
     for (const spawn of arriving) {
+      // A replacement ship always lands: no hole can arrive on its ring, and its
+      // shield keeps it in place while it bumps away any ball that drifted in.
+      if (spawn.type === "rocket") this.landShip(spawn);
       // A pilot or ball may have entered the warning ring. Cancel that arrival
       // instead of materializing an enemy on top of an existing object.
-      if (this.canSpawnAt(spawn, spawn.type, 4)) this.createGameObject({ type: spawn.type, x: spawn.x, y: spawn.y });
+      else if (this.canSpawnAt(spawn, spawn.type, 4)) this.createGameObject({ type: spawn.type, x: spawn.x, y: spawn.y });
       changed = true;
     }
     this.spawnAccumulator += seconds;
@@ -331,6 +358,12 @@ export class GameEngine {
 
   processInput(seconds) {
     this.objects.forEach((obj) => { obj.fx = 0; obj.fy = 0; });
+    for (let playerId = 0; playerId < this.playerCount; playerId++) {
+      // Drop flips pressed while a pilot waits for a ship, so none fire on arrival.
+      if (!this.rockets.some((rocket) => rocket.live && rocket.playerId === playerId)) {
+        this.inputManager.consumeReversePresses?.(playerId);
+      }
+    }
     this.rockets.forEach((rocket) => {
       if (!rocket.live) return;
       const controls = this.inputManager.getPlayerControls(rocket.playerId);
@@ -361,6 +394,8 @@ export class GameEngine {
       rocket.fx = sin * forward * thrust;
       rocket.fy = -cos * forward * thrust;
       rocket.thrusting = forward !== 0;
+      // Thrust drops the shield at once, as accel() cleared the source's timer.
+      rocket.shield = rocket.thrusting ? 0 : Math.max(0, rocket.shield - seconds);
       if (controls.brake) {
         rocket.vx *= Math.pow(0.95, seconds * 60);
         rocket.vy *= Math.pow(0.95, seconds * 60);
@@ -423,11 +458,15 @@ export class GameEngine {
     const ball = ship === a ? b : a;
     if (ship && ball.upgrade) this.collectLetter(ship, ball);
     const { nx, ny, overlap } = contact;
-    const totalMass = a.mass + b.mass;
-    a.x -= nx * overlap * b.mass / totalMass;
-    a.y -= ny * overlap * b.mass / totalMass;
-    b.x += nx * overlap * a.mass / totalMass;
-    b.y += ny * overlap * a.mass / totalMass;
+    // A shielded ship holds its position: the other object takes the whole
+    // separation, and the ship keeps no velocity from the bump.
+    const aFixed = a.shield > 0;
+    const bFixed = b.shield > 0;
+    const aShare = aFixed === bFixed ? b.mass / (a.mass + b.mass) : aFixed ? 0 : 1;
+    a.x -= nx * overlap * aShare;
+    a.y -= ny * overlap * aShare;
+    b.x += nx * overlap * (1 - aShare);
+    b.y += ny * overlap * (1 - aShare);
     // Original GUMM repulsion depends on mass ratio, not impact velocity.
     // Separation above makes each contact a bump, including stationary overlaps.
     const ratio = a.mass / b.mass;
@@ -435,6 +474,9 @@ export class GameEngine {
     a.vy -= ny * COLLISION_KICK / ratio;
     b.vx += nx * COLLISION_KICK * ratio;
     b.vy += ny * COLLISION_KICK * ratio;
+    for (const ship of [a, b]) {
+      if (ship.shield > 0) { ship.vx = 0; ship.vy = 0; }
+    }
     this.playSound("collision");
   }
 
@@ -494,39 +536,48 @@ export class GameEngine {
       ...impact,
       color: obj.type === "rocket" ? PLAYER_COLORS[obj.playerId] : 0xffbf69, count: 16,
     });
+    if (obj.type === "rocket") {
+      // Each pilot flies on alone: a wreck costs one of their ships, and any
+      // ship left arrives in a warning ring while the rest of the crew plays on.
+      const ships = this.ships[obj.playerId] = Math.max(0, this.ships[obj.playerId] - 1);
+      if (ships > 0) this.queueShipArrival(obj.playerId);
+      this.emit("shipLost", { playerId: obj.playerId, ships });
+    }
     this.notify();
   }
 
   checkGameState() {
-    if (!this.rockets.some((rocket) => rocket.live)) {
-      this.lives--;
-      if (this.lives <= 0) {
-        this.gameState = "gameOver";
-        this.pendingSpawns = [];
-        this.playSound("gameOver");
-        this.emit("gameOver", this.snapshot());
-      } else {
-        this.respawnShips();
-        this.emit("lifeLost", this.snapshot());
-      }
+    // A ship in a warning ring still counts: the crew lasts while anyone can fly.
+    const crewFlying = this.rockets.some((rocket) => rocket.live) ||
+      this.pendingSpawns.some((spawn) => spawn.type === "rocket");
+    if (!crewFlying) {
+      this.gameState = "sectorLost";
+      this.pendingSpawns = [];
+      const penalty = this.chargeSectorLoss();
+      this.playSound("gameOver");
+      this.emit("sectorLost", { ...this.snapshot(), penalty });
       this.notify();
-    } else if (!this.balls.some((ball) => ball.live) && !this.pendingSpawns.some((spawn) => spawn.type !== "hole")) {
+    } else if (!this.balls.some((ball) => ball.live) && !this.pendingSpawns.some(isBallSpawn)) {
       this.gameState = "levelComplete";
       this.pendingSpawns = [];
-      this.addScore(100);
+      const shipsLeft = this.ships.reduce((sum, ships) => sum + ships, 0);
+      const shipBonus = shipsLeft * SHIP_BONUS;
+      this.addScore(SECTOR_CLEAR_BONUS + shipBonus);
       this.playSound("levelComplete");
-      this.emit("levelComplete", this.snapshot());
+      this.emit("levelComplete", { ...this.snapshot(), sectorBonus: SECTOR_CLEAR_BONUS, shipsLeft, shipBonus });
     }
+  }
+
+  chargeSectorLoss() {
+    // The source takes 100 points from every pilot. A crew shares one score,
+    // which never drops below zero.
+    const penalty = Math.min(this.score, SECTOR_LOSS_PENALTY * this.playerCount);
+    this.score -= penalty;
+    return penalty;
   }
 
   addScore(points) {
     this.score += points;
-    while (this.score >= this.nextLifeAt) {
-      this.lives++;
-      this.nextLifeAt += 500;
-      this.playSound("levelComplete");
-      this.emit("extraLife", this.snapshot());
-    }
     this.notify();
   }
 
@@ -544,6 +595,15 @@ export class GameEngine {
     this.notify();
   }
 
+  abandonSector() {
+    // Restarting by choice costs the same as losing every ship, so a fresh
+    // set of five ships is never free.
+    if (this.gameState !== "running") return 0;
+    const penalty = this.chargeSectorLoss();
+    this.restartLevel();
+    return penalty;
+  }
+
   pause() {
     if (this.gameState === "running") this.gameState = "paused";
     this.accumulator = 0;
@@ -559,10 +619,10 @@ export class GameEngine {
 
   snapshot() {
     return {
-      score: this.score, level: this.level, lives: this.lives,
-      nextLifeAt: this.nextLifeAt, remainingBalls: this.balls.filter((ball) => ball.live).length + this.pendingSpawns.filter((spawn) => spawn.type !== "hole").length,
+      score: this.score, level: this.level, ships: [...this.ships],
+      remainingBalls: this.balls.filter((ball) => ball.live).length + this.pendingSpawns.filter(isBallSpawn).length,
       ...this.pressureStatus(),
-      pilots: this.rockets.map(({ playerId, mass, baseMass, acceleration, live }) => ({ playerId, mass, baseMass, acceleration, live })),
+      pilots: this.rockets.map(({ playerId, mass, baseMass, acceleration, live, shield }) => ({ playerId, mass, baseMass, acceleration, live, shield })),
     };
   }
 

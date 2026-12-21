@@ -41,13 +41,13 @@ Either way, strong drag quickly settles the ship when you release thrust, and th
 | 5 · Purple | T | F | G | H | R |
 
 - **Esc** pauses or resumes. Losing window focus also pauses the game and releases held keys.
-- **R** restarts the current sector, retaining score, lives, and sector; upgrades reset. With five pilots, use **Shift+R**, leaving R available as pilot 5’s brake.
+- **R** gives up and restarts the current sector. It costs the same as losing the sector (100 points per pilot) and restores every pilot’s five ships; upgrades reset. With five pilots, use **Shift+R**, leaving R available as pilot 5’s brake.
 - **?** toggles mass and speed labels, including black-hole mass. Speed is shown in arena units per second.
 - **Sound on / off** toggles procedural Web Audio effects.
 
 ## Gameplay
 
-Clear all balls to advance. Every ball chases the nearest living ship, falling back toward the center if none remain. Walls destroy balls and ships. Ordinary black holes are passive hazards: they absorb anything that touches them without attracting nearby objects.
+Clear all balls to advance. Every ball chases the nearest unshielded ship, falling back toward the center if none remain. Walls destroy balls and ships. Ordinary black holes are passive hazards: they absorb anything that touches them without attracting nearby objects.
 
 ### Letter balls
 
@@ -64,7 +64,16 @@ Each pickup is worth **10 points**. The collected ball becomes ordinary again; i
 | Destroyed at a wall | 5 points | 10 points |
 | Letter ball collected | 10 points | — |
 
-Each cleared sector awards **100 bonus points**. Every **500 points** earns another life, including thresholds crossed by a level bonus. A crew shares its score and lives; a life is lost when every ship is destroyed. Replacement ships continue the current sector with its surviving Koules, hazards, and reinforcement timers intact. A new mission resets all progress.
+### Ships and shields
+
+As in the original cooperative game, every pilot gets **five ships per sector**, and there is no game over:
+
+- A wrecked ship costs only that pilot a ship. While any ships remain, the replacement arrives after a **two-second** warning ring in the pilot’s color. Meanwhile the rest of the crew plays on, and the sector, its surviving Koules, and its reinforcement timers carry on.
+- A pilot with no ships left sits out the rest of the sector.
+- When nobody is flying or arriving, the sector is lost. The crew pays **100 points per pilot** (never going below zero) and retries the same sector from **Retry sector**. Enter retries straight away.
+- Ships start each sector shielded for **4 seconds**, and replacements for **8 seconds**. A ring marks the shield. Koules ignore a shielded ship, and bumps cannot move it. Firing the engine drops the shield at once; turning and braking do not. Walls and black holes still destroy shielded ships.
+
+Each cleared sector awards **100 bonus points**, plus **20 points for every ship left** across the crew, counting ships still in their arrival rings. A crew shares one score. Every sector, retry, and restart gives each pilot five fresh ships. A new mission resets all progress.
 
 Movement is tuned to Koules 1.4’s Medium settings, converted from its 25 Hz simulation to smooth 120 Hz physics:
 
@@ -77,7 +86,7 @@ Movement is tuned to Koules 1.4’s Medium settings, converted from its 25 Hz si
 
 Black holes still accumulate absorbed mass for debug statistics. Mass affects collision response without reducing thrust acceleration. The Down-to-flip action and optional brake are additions to the original controls.
 
-Ship starts are randomized on each sector, restart, or replacement life. New sectors reserve at least 150 arena units of clear space beyond each hull before walls or starting enemies. Multiplayer crews start in a randomly positioned formation, with ships spaced apart and pointing outward. Replacement ships find clear positions among the surviving enemies and arrival rings, using a smaller buffer if the crowd requires it. Starting objects do not overlap. Special magnetic holes (`EHOLE`), springs, thieves/finders/stealing chips, inspectors, lunatics, deathmatch, network multiplayer, and touch controls are not implemented.
+Ship starts are randomized on each sector, retry, restart, or replacement ship. New sectors reserve at least 150 arena units of clear space beyond each hull before walls or starting enemies. Multiplayer crews start in a randomly positioned formation, with ships spaced apart and pointing outward. Replacement ships find clear positions among the surviving enemies and arrival rings, using a smaller buffer if the crowd requires it, and face the longest clear route when they land. Starting objects do not overlap. Special magnetic holes (`EHOLE`), springs, thieves/finders/stealing chips, inspectors, lunatics, deathmatch, network multiplayer, and touch controls are not implemented.
 
 ## Sector progression
 
@@ -111,7 +120,7 @@ A new perspective crawl opens the game over the Three.js starfield. Its original
 - **Replay opening transmission** is available from the main menu, including while a mission is paused. Replaying preserves that mission’s progress.
 - Uncheck **Show sector transmissions** in the menu to launch directly for the current page session. The opening remains available to replay.
 
-Returning from a background tab resumes the crawl; it does not run past while the page is hidden. Losing a life or manually restarting a sector does not replay its briefing. All text and visual effects are bundled into the offline export, with no font or asset downloads.
+Returning from a background tab resumes the crawl; it does not run past while the page is hidden. Losing a ship, retrying a lost sector, or manually restarting does not replay its briefing. All text and visual effects are bundled into the offline export, with no font or asset downloads.
 
 ## Architecture
 
@@ -150,7 +159,7 @@ npm run build
 
 Browser tests build the game, then start development and production preview servers on ports 3000 and 4173. They cover progression gates, arrival warnings, countdowns, crawls, reading mode, frozen transitions, menus, controls, multiplayer, pause/restart, debug labels, audio toggling, progression, resizing, GPU cleanup, and `/test.html`. Production tests also verify the built site and offline export. Screenshots are written to the ignored `test-results/` directory.
 
-For a manual rendering check, visit `http://localhost:3000/test.html`; it reports whether the shared Three.js scene rendered. Inspect the browser console for errors and check thrust, rotation, braking, hazards, scoring, lives, and progression after gameplay changes.
+For a manual rendering check, visit `http://localhost:3000/test.html`; it reports whether the shared Three.js scene rendered. Inspect the browser console for errors and check thrust, rotation, braking, hazards, scoring, ships, shields, and progression after gameplay changes.
 
 ## Credits and license
 

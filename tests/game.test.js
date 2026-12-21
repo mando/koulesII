@@ -473,7 +473,8 @@ test("opening mass assistance enables a knockout from the scaled original 90-uni
     for (let i = 0; i < 60; i++) engine.update(PHYSICS_STEP);
     assert.equal(ball.live, !assisted);
     assert.equal(ship.live, true);
-    assert.equal(engine.score, assisted ? 105 : 0);
+    // Wall knockout, sector bonus, and 20 points for each of the five ships left.
+    assert.equal(engine.score, assisted ? 5 + 100 + 5 * 20 : 0);
   }
 });
 
@@ -497,57 +498,26 @@ test("a fast ball cannot tunnel through a black hole", () => {
   assert.equal(engine.score, 10);
 });
 
-test("level progression awards a single bonus and starts each pilot with base stats", () => {
+test("level progression awards a single bonus and starts each pilot with base stats and five ships", () => {
   const { engine } = fixture();
   engine.startGame({ playerCount: 2 });
   engine.rockets[0].mass += 1.6;
   engine.rockets[1].mass += 3.2;
   engine.rockets[0].acceleration = 1.46;
   engine.rockets[1].acceleration = 1.33;
+  engine.ships = [2, 5];
   engine.score = 425;
   engine.balls.forEach((ball) => { ball.live = false; });
   engine.update(PHYSICS_STEP);
   assert.equal(engine.gameState, "levelComplete");
-  assert.equal(engine.score, 525);
-  assert.equal(engine.lives, 4);
+  assert.equal(engine.score, 425 + 100 + 7 * 20);
   engine.update(0.1);
-  assert.equal(engine.score, 525);
+  assert.equal(engine.score, 665);
   engine.nextLevel();
   assert.equal(engine.level, 2);
-  assert.equal(engine.score, 525);
-  assert.equal(engine.lives, 4);
+  assert.equal(engine.score, 665);
+  assert.deepEqual(engine.ships, [5, 5]);
   engine.rockets.forEach((rocket) => close(rocket.mass, getStartingShipMass(2)));
   assert.deepEqual(engine.rockets.map((rocket) => rocket.acceleration), [1.2, 1.2]);
-});
-
-test("losing all ships consumes one shared life; game over and a new game reset correctly", () => {
-  const { engine } = fixture();
-  engine.startGame({ playerCount: 2 });
-  engine.score = 100;
-  engine.rockets[0].live = false;
-  engine.update(PHYSICS_STEP);
-  assert.equal(engine.lives, 3);
-  engine.rockets[1].live = false;
-  engine.update(PHYSICS_STEP);
-  assert.equal(engine.lives, 2);
-  assert.equal(engine.score, 100);
-  assert.deepEqual(engine.rockets.map((rocket) => rocket.mass), [getStartingShipMass(1), getStartingShipMass(1)]);
-  for (let i = 0; i < 2; i++) {
-    engine.rockets.forEach((rocket) => { rocket.live = false; });
-    engine.update(PHYSICS_STEP);
-  }
-  assert.equal(engine.gameState, "gameOver");
-  assert.equal(engine.lives, 0);
-  engine.startGame({ playerCount: 1 });
-  assert.equal(engine.score, 0);
-  assert.equal(engine.lives, 3);
-  assert.equal(engine.level, 1);
-});
-
-test("extra lives handle crossing multiple 500-point thresholds", () => {
-  const { engine } = fixture();
-  engine.addScore(1100);
-  assert.equal(engine.lives, 5);
-  assert.equal(engine.nextLifeAt, 1500);
 });
 
