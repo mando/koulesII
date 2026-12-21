@@ -1,17 +1,20 @@
 {
   "name": "koulesii",
   "version": "1.0.0",
-  "description": "KoulesII - Enhanced physics-based space game with deadly walls and gravitational black holes",
-  "main": "src/index.js",
+  "description": "KoulesII - Enhanced physics-based space game with classic movement, pursuing balls, and deadly hazards",
+  "main": "src/main.js",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && node scripts/build-standalone.mjs",
     "preview": "vite preview",
-    "serve": "vite preview --port 3000"
+    "serve": "vite preview --port 3000",
+    "build:standalone": "node scripts/build-standalone.mjs",
+    "test": "node --test tests/*.test.js",
+    "test:browser": "npm run build && playwright test"
   },
   "keywords": [
     "game",
-    "pixijs",
+    "threejs",
     "koulesii",
     "koules",
     "physics",
@@ -23,10 +26,14 @@
   "author": "KoulesII - Enhanced version based on original Koules by Jan Hubicka",
   "license": "GPL-2.0",
   "devDependencies": {
+    "@playwright/test": "^1.58.2",
     "vite": "^6.3.5"
   },
   "dependencies": {
-    "matter-js": "^0.19.0",
-    "pixi.js": "^7.3.2"
+    "three": "^0.187.0"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22"
   }
 }

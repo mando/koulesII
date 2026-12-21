@@ -4,6 +4,76 @@ All notable changes to KoulesII are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [2026-12-11]
+
+### Changed
+- Reduced random bonus transformations: new ordinary Koule contacts now have a 1% chance (previously 5%), and ordinary destruction has a 20% chance (previously 50%). Both remain evenly split between blue and green, with one random transformation per Koule and bonus transfer only on destruction.
+
+## [2026-12-09]
+
+### Changed
+- Traitors now attack players and ordinary Koules using the same distance scoring, slight opponent preference, 20% target-switch threshold, and direct pursuit as ordinary Koules. Removed their special fleeing, roaming, and wall avoidance; destruction-only bonus transfers remain intact.
+- Traitors use the same full thrust while roaming, fleeing, and attacking. Blended escape and pursuit directions no longer reduce their acceleration, and balanced forces trigger a sidestep instead of stopping them.
+- Traitors keep roaming when no ordinary Koules remain, with distinct headings and gradual turns instead of stopping until a player approaches. Player and wall avoidance still guide their motion, and enemy pursuit resumes as soon as a valid target appears.
+- Traitors anticipate arena edges while fleeing players, steering inward and along walls instead of driving themselves out of bounds. Corners and their current outward momentum influence the escape route; collision physics and wall deaths remain unchanged.
+- Ordinary Koules weigh both players and traitors by distance, with a slight preference for traitors and a 20% improvement required to switch targets. Traitors blend enemy pursuit with smooth player avoidance, anticipating approaching ships while keeping their existing thrust and momentum.
+- Green and blue traitors now pursue the nearest living ordinary Koule, leaving ships and fellow traitors alone. With no ordinary enemies left, they coast without thrust. Ordinary Koules continue hunting traitors; bonuses still transfer only on destruction.
+- Traitor bonuses now transfer only on destruction, to the last ship or eligible living Koule to shove the carrier. Ordinary contact leaves the carrier's color and physical attributes intact; Koules inherit the bonus only after a successful kill.
+- Losing a shared life now replaces only the ships, preserving surviving Koules, their attributes and motion, black holes, and reinforcement timers. Replacement ships seek clear positions without relocating enemies; manual restart still rebuilds the sector.
+- Ordinary Koules prioritize nearby traitors and steal their existing bonus on a new contact. The thief becomes the new traitor, with the carried attribute transferred intact. Former traitors can steal back a bonus while random color changes remain once-only.
+- Colored Koules keep their attributes through ship contact and transfer their bonus only when destroyed. Solo awards go to the surviving pilot; co-op awards go to the last pilot to hit the Koule if that pilot is still alive. Destruction-created colored Koules inherit that credit.
+- Matched original thrust response and 40 ms movement checkpoints by restoring thrust-then-drag-then-move behavior in the fractional-tick integrator. Cruising speed and velocity decay retain their Medium settings.
+- Removed the 100 ms elapsed-time caps from rendering and simulation so slow frames no longer reduce game speed. Resuming a paused mission starts a fresh clock.
+- Randomized ship starting positions, reserving 150 units of maneuvering space beyond each hull before walls and initial enemies. Crews use a randomly positioned, separated formation with outward headings.
+- Koules and black holes now contact the ship’s rotating, beveled hull instead of an oversized circular boundary. Ship-wall contact follows the same outline.
+- Returned to the earlier 960 × 720 logical arena and 4:3 display proportions, with movement and collision travel scaled to the larger field.
+- Blue Koules physically carry extra mass, and green Koules use extra acceleration while pursuing ships. Collection transfers the carried bonus and restores the Koule’s original attribute.
+- New Koule-to-Koule contacts have a 5% chance to change one eligible Koule, split evenly between blue and green. Ongoing contact cannot reroll, and the once-only color-change rule still applies.
+- Each Koule can turn green or blue only once. Collecting its benefit does not let it change again when later destroyed.
+- Removed letter badges, upgrade stats, menu legends, collection popups, and advance explanations. Green and blue balls reveal their effects through play, with their first explanation in the sector 3 crawl.
+- Made reinforcement pressure respond to carried M/A upgrades: shorter grace periods and more frequent spawn rolls, capped at 4× pressure. Strong builds start with an unlocked hole and heavy ball, while opening sectors, warning durations, and population limits remain protected.
+- Restored the original 640 × 460 logical arena, with matching camera, borders, and responsive proportions, so balls are larger relative to the field and walls are easier to reach.
+- Restored original sector-dependent starting mass (5.33 in sector 1), kept earned upgrades separate, and calibrated collision kicks to the original coasting distance. Opening hits give balls more push and ships less recoil.
+- Matched the original cooperative starting-crowd curve: solo starts with four ordinary balls, growing gradually with sector and crew size.
+- Removed opening-sector holes and random heavy balls. Holes become eligible at sector 7; heavy reinforcements at sector 14 solo / 12 with a crew; starting heavies appear at sector 91.
+- Restored heavy-ball mass 8 and original reinforcement grace periods, 25 Hz spawn rolls, and type-specific population limits.
+- Aligned story introductions with the implemented progression; later special enemies and the final APPLE encounter remain deferred.
+
+### Added
+- Two-second reinforcement arrival rings, an arena countdown, safe cancellation of blocked arrivals, and cleanup on sector transitions.
+- Regression coverage for counts, gates, timing, population limits, paused warnings, sector completion, and crew-specific briefings.
+
+## [2026-12-08]
+
+### Changed
+- Tuned movement to Koules 1.4 Medium: 250°/second rotation, 80% velocity retained per 40 ms, and cruising speed scaled to 180 arena units/second.
+- Ordinary holes are passive absorption hazards; removed their gravity-field visuals.
+- Balls now pursue the nearest living ship, with the arena center as a fallback.
+- Replaced elastic collision impulses and routine mass transfer with original-style mass-ratio repulsion (`GUMM = 20`).
+- Converted velocity/debug values to arena units per second and integrated linear drag exactly across adaptive collision substeps.
+- Simplified controls: up thrusts forward, down flips 180° once per press and thrusts, and left/right rotate. Removed strafing and separate rotation keys for every pilot.
+- Replaced Pixi.js with Three.js, an orthographic camera, lit 3D meshes, animated black holes, and particle effects.
+- Consolidated the inline and modular games into one implementation shared by all entry points.
+- Preserved independent rotation and directional thrust for all five pilots.
+- Moved physics to a fixed timestep with motion substeps for fast collisions.
+- Retained per-pilot mass persistence, scoring, extra lives, and deadly hazards.
+- Rebuilt the interface with crew selection, pause/resume, non-blocking result screens, and responsive canvas scaling.
+- Changed five-player restart to Shift+R so R remains available for braking.
+- Replaced the root index symlink with a Vite entry and generate the offline game at `dist/koules-standalone.html`.
+
+### Added
+- New opening perspective crawl and original milestone transmission scripts for sectors 1, 2, 3, 4, 7, 10, 20, and 30.
+- Skipping by keyboard/button, automatic completion, opening replay, and a session-level preference to disable sector transmissions.
+- Static transcripts with reduced-motion support, keyboard navigation, and animation suspension when the page loses focus.
+- Frozen gameplay during transmissions, with progress and upgrades preserved on return.
+- Original basic upgrade balls: blue M grants +0.8 mass; green A grants +0.13 acceleration. Each has a 25% drop chance when an ordinary ball is destroyed.
+- Collecting a letter ball awards 10 points and returns it to an ordinary ball; uncollected letters do not drop further upgrades when destroyed.
+- Per-pilot mass/acceleration HUD values, labeled glowing pickups, collection notifications, and an upgrade sound.
+- Both upgrade types stack, persist across sector advances and manual restarts, and reset after a shared life is lost or a new mission starts.
+- Node simulation regression tests and Playwright browser checks.
+- Single-file offline export with Three.js and styles embedded, without CDN dependencies.
+- Safe initial placement, blur-to-pause, normalized keyboard input, and GPU resource cleanup.
+
 ## [2025-07-01]
 
 ### Added

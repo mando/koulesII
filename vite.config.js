@@ -1,24 +1,15 @@
-import { defineConfig } from 'vite'
+import { defineConfig } from "vite";
 
 export default defineConfig({
-  root: '.',
-  server: {
-    port: 3000,
-    open: true,
-    host: true
-  },
+  base: "./",
+  server: { port: 3000, open: true, host: true },
   build: {
-    target: 'es2015',
-    outDir: 'dist',
-    assetsDir: 'assets',
-    sourcemap: true
+    target: "es2022",
+    outDir: "dist",
+    assetsDir: "assets",
+    sourcemap: true,
+    rollupOptions: { input: { main: "index.html", test: "test.html" } },
   },
-  optimizeDeps: {
-    include: ['pixi.js']
-  },
-  resolve: {
-    alias: {
-      '@': '/src'
-    }
-  }
-})
+  optimizeDeps: { include: ["three"] },
+  resolve: { alias: { "@": "/src" } },
+});

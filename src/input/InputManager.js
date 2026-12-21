@@ -9,6 +9,7 @@ export class InputManager {
   constructor() {
     this.keys = {};
     this.playerControls = [];
+    this.reversePresses = Array(5).fill(0);
 
     // Define control schemes for different players
     this.controlSchemes = [
@@ -69,22 +70,29 @@ export class InputManager {
       };
     }
 
-    // Set up event listeners
-    document.addEventListener("keydown", this.handleKeyDown.bind(this));
-    document.addEventListener("keyup", this.handleKeyUp.bind(this));
+    this.events = new AbortController();
+    const options = { signal: this.events.signal };
+    document.addEventListener("keydown", this.handleKeyDown.bind(this), options);
+    document.addEventListener("keyup", this.handleKeyUp.bind(this), options);
+    window.addEventListener("blur", () => this.resetKeys(), options);
+  }
 
-    // Prevent default behavior for game keys
-    document.addEventListener("keydown", (event) => {
-      if (this.isGameKey(event.key)) {
-        event.preventDefault();
-      }
-    });
-
-    console.log("InputManager initialized");
+  normalizeKey(event) {
+    // Physical numpad codes also work when Num Lock is off.
+    if (/^Numpad[0-9]$/.test(event.code)) return event.code.slice(6);
+    return event.key.length === 1 ? event.key.toLowerCase() : event.key;
   }
 
   handleKeyDown(event) {
-    const key = event.key;
+    if (this.disabled) return;
+    if (["SELECT", "INPUT", "TEXTAREA", "BUTTON"].includes(event.target.tagName)) return;
+    const key = this.normalizeKey(event);
+    if (this.isGameKey(key)) event.preventDefault();
+    if (!this.keys[key]) {
+      this.controlSchemes.forEach((scheme, playerId) => {
+        if (scheme.down === key) this.reversePresses[playerId]++;
+      });
+    }
     this.keys[key] = true;
 
     // Update player controls
@@ -98,7 +106,7 @@ export class InputManager {
   }
 
   handleKeyUp(event) {
-    const key = event.key;
+    const key = this.normalizeKey(event);
     this.keys[key] = false;
 
     // Update player controls
@@ -132,6 +140,12 @@ export class InputManager {
     return false;
   }
 
+  consumeReversePresses(playerId) {
+    const count = this.reversePresses[playerId] || 0;
+    this.reversePresses[playerId] = 0;
+    return count;
+  }
+
   getPlayerControls(playerId) {
     if (playerId < 0 || playerId >= this.playerControls.length) {
       return {
@@ -155,27 +169,6 @@ export class InputManager {
     return controls.up || controls.down || controls.left || controls.right;
   }
 
-  // Method to get movement vector for a player
-  getPlayerMovementVector(playerId) {
-    const controls = this.getPlayerControls(playerId);
-    let x = 0;
-    let y = 0;
-
-    if (controls.left) x -= 1;
-    if (controls.right) x += 1;
-    if (controls.up) y -= 1;
-    if (controls.down) y += 1;
-
-    // Normalize diagonal movement
-    if (x !== 0 && y !== 0) {
-      const length = Math.sqrt(x * x + y * y);
-      x /= length;
-      y /= length;
-    }
-
-    return { x, y };
-  }
-
   // Method to customize controls for a player
   setPlayerControls(playerId, controlScheme) {
     if (playerId >= 0 && playerId < this.controlSchemes.length) {
@@ -194,6 +187,7 @@ export class InputManager {
   // Method to reset all keys (useful for game state changes)
   resetKeys() {
     this.keys = {};
+    this.reversePresses.fill(0);
     for (let i = 0; i < this.playerControls.length; i++) {
       this.playerControls[i] = {
         up: false,
@@ -214,5 +208,10 @@ export class InputManager {
   // Method to re-enable input
   enable() {
     this.disabled = false;
+  }
+
+  destroy() {
+    this.events.abort();
+    this.resetKeys();
   }
 }

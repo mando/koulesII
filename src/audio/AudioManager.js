@@ -18,6 +18,7 @@ export class AudioManager {
     this.soundDefinitions = {
       collision: { type: "noise", duration: 0.1, frequency: 150 },
       ballInHole: { type: "tone", duration: 0.3, frequency: 440 },
+      powerUp: { type: "tone", duration: 0.25, frequency: 880 },
       rocketThrust: { type: "noise", duration: 0.05, frequency: 100 },
       gameStart: { type: "tone", duration: 0.5, frequency: 523.25 },
       gameOver: { type: "tone", duration: 1.0, frequency: 220 },

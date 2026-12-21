@@ -1,378 +1,215 @@
-/**
- * Koules - Pixi.js Edition
- * Main game entry point
- *
- * Based on the original Koules by Jan Hubicka
- * Converted to modern JavaScript with Pixi.js
- */
-
-import * as PIXI from "pixi.js";
 import { GameEngine } from "./game/GameEngine.js";
-import { MenuSystem } from "./ui/MenuSystem.js";
+import { ThreeRenderer } from "./rendering/ThreeRenderer.js";
 import { InputManager } from "./input/InputManager.js";
 import { AudioManager } from "./audio/AudioManager.js";
+import { MenuSystem } from "./ui/MenuSystem.js";
+import { StorySystem } from "./ui/StorySystem.js";
+import { OPENING_STORY, getSectorStory } from "./ui/storyContent.js";
+import { layout } from "./ui/layout.js";
+import "./style.css";
 
-class KoulesGame {
+const $ = (id) => document.getElementById(id);
+
+export class KoulesGame {
   constructor() {
-    this.app = null;
-    this.gameEngine = null;
-    this.menuSystem = null;
-    this.inputManager = null;
-    this.audioManager = null;
-    this.gameState = "loading"; // loading, menu, playing, paused
-    this.currentLevel = 1;
-    this.playerCount = 1;
-    this.gameMode = "cooperative"; // cooperative, deathmatch
-
-    // Game dimensions - calculate 80% of screen size
-    this.calculateGameDimensions();
-
-    this.init();
-  }
-
-  calculateGameDimensions() {
-    // Get 80% of screen dimensions
-    const screenWidth = window.innerWidth;
-    const screenHeight = window.innerHeight;
-
-    // Target 80% of screen area
-    const targetWidth = screenWidth * 0.8;
-    const targetHeight = screenHeight * 0.8;
-
-    // Maintain 4:3 aspect ratio (original was 800x600)
-    const aspectRatio = 4 / 3;
-
-    // Calculate dimensions while maintaining aspect ratio
-    if (targetWidth / targetHeight > aspectRatio) {
-      // Height is the limiting factor
-      this.height = targetHeight;
-      this.width = targetHeight * aspectRatio;
-    } else {
-      // Width is the limiting factor
-      this.width = targetWidth;
-      this.height = targetWidth / aspectRatio;
-    }
-
-    // Ensure minimum playable size
-    this.width = Math.max(400, this.width);
-    this.height = Math.max(300, this.height);
-
-    // Round to integers for crisp rendering
-    this.width = Math.round(this.width);
-    this.height = Math.round(this.height);
-  }
-
-  async init() {
+    $("app").innerHTML = layout;
+    this.displayStats = false;
+    this.lastTime = null;
+    this.events = new AbortController();
     try {
-      // Initialize Pixi.js application
-      this.app = new PIXI.Application({
-        width: this.width,
-        height: this.height,
-        backgroundColor: 0x000000,
-        antialias: true,
-        resolution: window.devicePixelRatio || 1,
-        autoDensity: true,
-      });
-
-      // Add canvas to DOM
-      const gameContainer = document.getElementById("game-container");
-      gameContainer.appendChild(this.app.view);
-
-      // Initialize managers
+      this.view = new ThreeRenderer($("game-container"));
       this.inputManager = new InputManager();
       this.audioManager = new AudioManager();
+      this.gameEngine = new GameEngine(this.inputManager, this.audioManager);
       this.menuSystem = new MenuSystem(this);
-      this.gameEngine = new GameEngine(
-        this.app,
-        this.inputManager,
-        this.audioManager,
-      );
-
-      // Setup event listeners
-      this.setupEventListeners();
-
-      // Hide loading screen and show main menu
-      document.getElementById("loading").classList.add("hidden");
-      this.showMainMenu();
-
-      console.log("Koules initialized successfully");
+      this.story = new StorySystem(this);
+      this.setupEvents();
+      this.gameEngine.initLevel();
+      this.view.sync(this.gameEngine, 0, false);
+      $("loading").classList.add("hidden");
+      this.view.renderer.setAnimationLoop((time) => this.frame(time));
+      this.showOpening();
     } catch (error) {
-      console.error("Failed to initialize Koules:", error);
-      document.getElementById("loading").textContent =
-        "Failed to load game. Please refresh.";
+      console.error("KoulesII could not start:", error);
+      this.story?.destroy();
+      this.view?.dispose();
+      this.inputManager?.destroy();
+      this.audioManager?.destroy();
+      this.events.abort();
+      $("loading").textContent = "Unable to start the game. Please use a browser with WebGL 2 and hardware acceleration enabled, then reload.";
     }
   }
 
-  setupEventListeners() {
-    // Menu button events
-    document.getElementById("start-single").addEventListener("click", () => {
-      this.startGame(1);
+  setupEvents() {
+    const listen = (target, event, callback) => target.addEventListener(event, callback, { signal: this.events.signal });
+    listen($("start-game"), "click", () => this.startGame(Number($("player-count").value)));
+    listen($("resume-game"), "click", () => this.resumeGame());
+    listen($("show-controls"), "click", () => this.menuSystem.show("controls-menu"));
+    listen($("replay-opening"), "click", () => this.showOpening());
+    listen($("back-to-menu"), "click", () => this.menuSystem.show("main-menu"));
+    listen($("play-again"), "click", () => this.startGame(this.gameEngine.playerCount));
+    listen($("next-level"), "click", () => {
+      this.gameEngine.nextLevel();
+      this.beginSector();
     });
-
-    document.getElementById("start-multi").addEventListener("click", () => {
-      this.startGame(2); // Default to 2 players, can be expanded
+    document.querySelectorAll(".return-menu").forEach((button) => listen(button, "click", () => {
+      this.gameEngine.gameState = "menu";
+      this.menuSystem.show("main-menu");
+      this.updateStatus();
+    }));
+    listen($("toggle-audio"), "click", () => {
+      this.audioManager.enabled = !this.audioManager.enabled;
+      $("toggle-audio").textContent = this.audioManager.enabled ? "Sound on" : "Sound off";
+      $("toggle-audio").setAttribute("aria-pressed", String(!this.audioManager.enabled));
+      this.audioManager.audioContext?.resume().catch(() => {});
+      $("toggle-audio").blur();
     });
-
-    document.getElementById("show-controls").addEventListener("click", () => {
-      this.showControlsMenu();
+    listen(document, "keydown", (event) => this.handleKey(event));
+    listen(window, "blur", () => this.pauseGame());
+    listen(window, "focus", () => this.story.resume());
+    listen(document, "visibilitychange", () => {
+      if (document.hidden) this.pauseGame();
+      else this.story.resume();
     });
-
-    document.getElementById("back-to-menu").addEventListener("click", () => {
-      this.showMainMenu();
-    });
-
-    // Window resize handler
-    window.addEventListener("resize", () => {
-      this.handleResize();
-    });
-
-    // Global key events
-    document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") {
-        this.handleEscapeKey();
-      } else if (event.key === "r" || event.key === "R") {
-        if (this.gameState === "playing") {
-          this.restartLevel();
-        }
-      }
-    });
-
-    // Game engine events
+    this.gameEngine.on("scoreUpdate", (data) => this.updateScore(data));
+    this.gameEngine.on("pressureUpdate", (data) => this.updatePressure(data));
+    this.gameEngine.on("effect", (data) => this.view.createExplosion(data));
+    this.gameEngine.on("clear", () => this.view.clear());
+    this.gameEngine.on("extraLife", (data) => this.notify(`Extra life! ${data.lives} lives · Next at ${data.nextLifeAt} points`));
+    this.gameEngine.on("lifeLost", (data) => this.notify(`Ship lost · ${data.lives} ${data.lives === 1 ? "life" : "lives"} remaining`));
     this.gameEngine.on("gameOver", (data) => {
-      this.handleGameOver(data);
+      $("final-score").textContent = data.score.toLocaleString();
+      this.menuSystem.show("game-over");
+      this.updateStatus();
     });
-
     this.gameEngine.on("levelComplete", (data) => {
-      this.handleLevelComplete(data);
-    });
-
-    this.gameEngine.on("scoreUpdate", (data) => {
-      this.updateScore(data);
-    });
-
-    this.gameEngine.on("extraLife", (data) => {
-      this.handleExtraLife(data);
+      $("level-score").textContent = data.score.toLocaleString();
+      this.menuSystem.show("level-complete");
+      this.updateStatus();
     });
   }
 
-  showMainMenu() {
-    this.gameState = "menu";
-    document.getElementById("main-menu").classList.remove("hidden");
-    document.getElementById("controls-menu").classList.add("hidden");
-    document.getElementById("ui-overlay").classList.add("hidden");
-    document.getElementById("controls-info").classList.add("hidden");
-
-    if (this.gameEngine) {
-      this.gameEngine.pause();
+  handleKey(event) {
+    if (this.story.active) {
+      this.story.handleKey(event);
+      return;
+    }
+    if (event.repeat || ["SELECT", "INPUT", "TEXTAREA"].includes(event.target.tagName)) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      if (this.menuSystem.currentMenu === "controls-menu") this.menuSystem.show("main-menu");
+      else if (this.gameEngine.gameState === "running") this.pauseGame();
+      else if (this.gameEngine.gameState === "paused") this.resumeGame();
+    } else if (event.key === "?") {
+      this.displayStats = !this.displayStats;
+    } else if (event.key.toLowerCase() === "r" && this.gameEngine.gameState === "running" &&
+      (this.gameEngine.playerCount < 5 || event.shiftKey)) {
+      this.gameEngine.restartLevel();
+      this.notify("Sector restarted");
     }
   }
 
-  showControlsMenu() {
-    document.getElementById("main-menu").classList.add("hidden");
-    document.getElementById("controls-menu").classList.remove("hidden");
+  startGame(playerCount) {
+    this.story.cancel();
+    clearTimeout(this.notificationTimer);
+    $("notification").classList.add("hidden");
+    this.audioManager.audioContext?.resume().catch(() => {});
+    this.gameEngine.startGame({ playerCount });
+    this.beginSector();
   }
 
-  async startGame(playerCount) {
-    this.playerCount = playerCount;
-    this.gameState = "playing";
-
-    // Hide menus
-    document.getElementById("main-menu").classList.add("hidden");
-    document.getElementById("controls-menu").classList.add("hidden");
-
-    // Show game UI
-    document.getElementById("ui-overlay").classList.remove("hidden");
-    document.getElementById("controls-info").classList.remove("hidden");
-
-    // Initialize game
-    await this.gameEngine.startGame({
-      playerCount: this.playerCount,
-      level: this.currentLevel,
-      gameMode: this.gameMode,
+  showOpening() {
+    const previousState = this.gameEngine.gameState;
+    this.story.show(OPENING_STORY, () => {
+      this.gameEngine.gameState = previousState;
+      this.menuSystem.show("main-menu");
+      this.updateStatus();
     });
-
-    // Update UI
-    this.updateUI();
   }
 
-  handleEscapeKey() {
-    switch (this.gameState) {
-      case "playing":
-        this.pauseGame();
-        break;
-      case "paused":
-        this.resumeGame();
-        break;
-      case "menu":
-        // Already in menu
-        break;
-    }
+  beginSector() {
+    const briefing = getSectorStory(this.gameEngine.level, this.gameEngine.playerCount);
+    if (briefing && $("show-stories").checked) {
+      this.story.show(briefing, () => this.enterFlight());
+    } else this.enterFlight();
+  }
+
+  enterFlight() {
+    this.gameEngine.gameState = "running";
+    this.gameEngine.accumulator = 0;
+    this.inputManager.resetKeys();
+    this.lastTime = null;
+    this.menuSystem.hide();
+    this.updateStatus();
   }
 
   pauseGame() {
-    if (this.gameState === "playing") {
-      this.gameState = "paused";
-      this.gameEngine.pause();
-      this.showMainMenu();
+    if (this.story.active) {
+      this.story.pause();
+      return;
     }
+    if (this.gameEngine.gameState !== "running") return;
+    this.gameEngine.pause();
+    this.menuSystem.show("main-menu");
+    this.updateStatus();
   }
 
   resumeGame() {
-    if (this.gameState === "paused") {
-      this.gameState = "playing";
-      this.gameEngine.resume();
-
-      // Hide menus and show game UI
-      document.getElementById("main-menu").classList.add("hidden");
-      document.getElementById("controls-menu").classList.add("hidden");
-      document.getElementById("ui-overlay").classList.remove("hidden");
-      document.getElementById("controls-info").classList.remove("hidden");
-    }
+    if (this.gameEngine.gameState !== "paused") return;
+    this.gameEngine.resume();
+    this.lastTime = null;
+    this.menuSystem.hide();
+    this.updateStatus();
   }
 
-  restartLevel() {
-    if (this.gameEngine) {
-      this.gameEngine.restartLevel();
-    }
-  }
-
-  handleGameOver(data) {
-    console.log("Game Over:", data);
-    this.gameState = "menu";
-
-    // Show game over message
-    setTimeout(() => {
-      alert(`Game Over! Final Score: ${data.score}`);
-      this.showMainMenu();
-    }, 1000);
-  }
-
-  handleLevelComplete(data) {
-    console.log("Level Complete:", data);
-    this.currentLevel++;
-
-    // Show level complete message
-    setTimeout(() => {
-      alert(
-        `Level ${data.level} Complete! Score: ${data.score} (+100 Level Bonus)`,
-      );
-      this.startGame(this.playerCount);
-    }, 1000);
+  frame(time) {
+    const seconds = this.lastTime === null ? 0 : (time - this.lastTime) / 1000;
+    this.lastTime = time;
+    this.gameEngine.update(seconds);
+    this.view.sync(this.gameEngine, seconds, this.displayStats);
+    this.view.render();
   }
 
   updateScore(data) {
-    const scoreElement = document.getElementById("score");
-    const levelElement = document.getElementById("level");
-    const livesElement = document.getElementById("lives");
-
-    if (scoreElement) scoreElement.textContent = `Score: ${data.score}`;
-    if (levelElement) levelElement.textContent = `Level: ${data.level}`;
-    if (livesElement) livesElement.textContent = `Lives: ${data.lives}`;
+    this.updatePressure(data);
+    $("score").textContent = String(data.score).padStart(6, "0");
+    $("level").textContent = String(data.level).padStart(2, "0");
+    $("lives").textContent = data.lives;
+    $("balls-left").textContent = data.remainingBalls;
   }
 
-  handleExtraLife(data) {
-    // Update UI immediately
-    this.updateScore(data);
-
-    // Show extra life notification in UI
-    this.showExtraLifeNotification(data.lives, data.nextLifeAt);
+  updatePressure(data) {
+    $("pressure-status").textContent = data.reinforcementSeconds === null ? "NO REINFORCEMENTS" :
+      data.reinforcementsActive ? "REINFORCEMENTS ACTIVE · WATCH THE ARRIVAL RINGS" :
+      `REINFORCEMENTS IN ${data.reinforcementSeconds}s`;
   }
 
-  showExtraLifeNotification(lives, nextLifeAt) {
-    // Create notification element if it doesn't exist
-    let notification = document.getElementById("extra-life-notification");
-    if (!notification) {
-      notification = document.createElement("div");
-      notification.id = "extra-life-notification";
-      notification.style.cssText = `
-        position: fixed;
-        top: 50%;
-        left: 50%;
-        transform: translate(-50%, -50%);
-        background: rgba(0, 255, 255, 0.9);
-        color: #000;
-        padding: 20px;
-        border: 2px solid #00ffff;
-        border-radius: 10px;
-        font-family: 'Courier New', monospace;
-        font-size: 18px;
-        font-weight: bold;
-        text-align: center;
-        z-index: 1000;
-        box-shadow: 0 0 20px rgba(0, 255, 255, 0.8);
-        display: none;
-      `;
-      document.body.appendChild(notification);
-    }
-
-    // Update notification content
-    notification.innerHTML = `
-      🎉 EXTRA LIFE! 🎉<br>
-      You now have ${lives} lives<br>
-      Next life at ${nextLifeAt} points
-    `;
-
-    // Show notification with fade-in effect
-    notification.style.display = "block";
-    notification.style.opacity = "0";
-    notification.style.transition = "opacity 0.3s ease-in";
-
-    setTimeout(() => {
-      notification.style.opacity = "1";
-    }, 10);
-
-    // Hide notification after 3 seconds
-    setTimeout(() => {
-      notification.style.opacity = "0";
-      setTimeout(() => {
-        notification.style.display = "none";
-      }, 300);
-    }, 3000);
+  updateStatus() {
+    const states = { menu: "AWAITING PILOT", running: "FLIGHT IN PROGRESS", paused: "FLIGHT PAUSED", interlude: "INCOMING TRANSMISSION", gameOver: "SIGNAL LOST", levelComplete: "SECTOR CLEARED" };
+    $("game-status").textContent = states[this.gameEngine.gameState];
   }
 
-  updateUI() {
-    // Update players info
-    const playersInfo = document.getElementById("players-info");
-    if (playersInfo) {
-      let html = "";
-      for (let i = 0; i < this.playerCount; i++) {
-        html += `<div>Player ${i + 1}: Ready</div>`;
-      }
-      playersInfo.innerHTML = html;
-    }
+  notify(message) {
+    clearTimeout(this.notificationTimer);
+    $("notification").textContent = message;
+    $("notification").classList.remove("hidden");
+    this.notificationTimer = setTimeout(() => $("notification").classList.add("hidden"), 3000);
   }
 
-  // Public methods for external access
-  getApp() {
-    return this.app;
-  }
+  getGameEngine() { return this.gameEngine; }
+  getInputManager() { return this.inputManager; }
+  getAudioManager() { return this.audioManager; }
 
-  getGameEngine() {
-    return this.gameEngine;
-  }
-
-  getInputManager() {
-    return this.inputManager;
-  }
-
-  getAudioManager() {
-    return this.audioManager;
-  }
-
-  handleResize() {
-    // Recalculate dimensions
-    this.calculateGameDimensions();
-
-    // Only resize if game is not actively playing to avoid disruption
-    if (this.gameState !== "playing") {
-      this.app.renderer.resize(this.width, this.height);
-    }
+  destroy() {
+    this.events.abort();
+    clearTimeout(this.notificationTimer);
+    this.story?.destroy();
+    this.inputManager?.destroy();
+    this.audioManager?.destroy();
+    this.view?.dispose();
+    this.gameEngine?.listeners.clear();
   }
 }
 
-// Initialize the game when the page loads
-window.addEventListener("DOMContentLoaded", () => {
-  window.koulesGame = new KoulesGame();
-});
-
-export { KoulesGame };
+window.koulesGame = new KoulesGame();
+if (import.meta.hot) import.meta.hot.dispose(() => window.koulesGame.destroy());

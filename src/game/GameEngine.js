@@ -1,1064 +1,650 @@
-/**
- * GameEngine.js - Main game engine for Koules
- *
- * Handles game state, physics, collision detection, and rendering
- * Based on the original Koules game mechanics
- */
+/** Fixed-timestep arena simulation, independent of the renderer. */
+import { getSectorPlan, getStartingShipMass, SPAWN_WARNING_SECONDS, MAX_LIVE_OBJECTS } from "./progression.js";
+import { getContact, touchesWall, SHIP_BOUNDING_RADIUS } from "./collisions.js";
+import { selectKouleTarget, getKouleSteering } from "./steering.js";
+export const WORLD = { width: 960, height: 720 };
+export const PHYSICS_STEP = 1 / 120;
+export const PLAYER_COLORS = [0x54c7ff, 0xff6b7c, 0x89e6a4, 0xffcf70, 0xc49bff];
 
-import * as PIXI from "pixi.js";
-
-// Game constants (from original koules.h)
-const GAME_CONSTANTS = {
-  // Object types
-  ROCKET: 1,
-  BALL_SMALL: 2,
-  BALL_LARGE: 3,
-  CREATOR: 4,
-  HOLE: 5,
-  BBALL: 6,
-  APPLE: 7,
-  INSPECTOR: 8,
-  EHOLE: 9,
-  LUNATIC: 10,
-
-  // Radii
-  BALL_SMALL_RADIUS: 8,
-  BALL_LARGE_RADIUS: 16,
-  BBALL_RADIUS: 16,
-  APPLE_RADIUS: 32,
-  INSPECTOR_RADIUS: 14,
-  LUNATIC_RADIUS: 10,
-  HOLE_RADIUS: 12,
-  ROCKET_RADIUS: 14,
-
-  // Physics constants
-  ROCKET_SPEED: 1.2,
-  BALL_SPEED: 1.2,
-  BBALL_SPEED: 1.2,
-  SLOWDOWN: 0.8,
-  GUMM: 20,
-
-  // Mass transfer constants
-  MASS_TRANSFER_RATE: 0.05, // Percentage of mass to transfer per collision
-  MIN_MASS_THRESHOLD: 0.5, // Minimum mass an object can have
-  VELOCITY_THRESHOLD: 0.1, // Minimum velocity difference for mass transfer
-
-  // Masses
-  BALL_SMALL_MASS: 3,
-  BALL_LARGE_MASS: 6,
-  BBALLM: 8,
-  APPLEM: 34,
-  INSPECTORM: 2,
-  LUNATICM: 3.14,
-  ROCKETM: 4,
-
-  // Colors
-  ROCKET_COLORS: [0x606060, 0xa0a0a0, 0x404040, 0x606060, 0x808080],
-  BALL_SMALL_COLOR: 0x404040,
-  BALL_LARGE_COLOR: 0x606060,
-  BBALL_COLOR: 0x808080,
-  APPLE_COLOR: 0x404040,
-  HOLE_COLOR: 0x404040,
-  EHOLE_COLOR: 0x808080,
+// Koules 1.4 Medium: 25 Hz, accel=1.2, SLOWDOWN=0.8, ROTSTEP=10°, GUMM=20.
+// Scale movement from its 640-wide arena into world units per second. Match the
+// original steady speed and exponential decay while retaining 120 Hz integration.
+const ORIGINAL_HZ = 25;
+const ORIGINAL_DRAG = 0.8;
+const WORLD_SCALE = WORLD.width / 640;
+const DAMPING_RATE = -Math.log(ORIGINAL_DRAG) * ORIGINAL_HZ;
+const CRUISE_SPEED = 1.2 * ORIGINAL_DRAG / (1 - ORIGINAL_DRAG) * ORIGINAL_HZ * WORLD_SCALE;
+const THRUST_ACCELERATION = CRUISE_SPEED * DAMPING_RATE;
+const TURN_SPEED = 10 * Math.PI / 180 * ORIGINAL_HZ;
+// Original order: add thrust, apply drag, then move using the new velocity.
+// This fractional-tick factor matches that position update at every 40 ms
+// checkpoint and composes exactly across adaptive collision substeps.
+const MOTION_RESPONSE_SCALE = DAMPING_RATE / ORIGINAL_HZ * ORIGINAL_DRAG / (1 - ORIGINAL_DRAG);
+// Bumps happen after drag in the source, so their first movement is undamped.
+const COLLISION_KICK = 20 * ORIGINAL_HZ * WORLD_SCALE / ORIGINAL_DRAG;
+const BASE_ACCELERATION = 1.2;
+const MASS_BONUS = 0.8;
+const ACCELERATION_BONUS = 0.13;
+const COLLISION_COLOR_CHANGE_CHANCE = 0.01;
+const DESTRUCTION_COLOR_CHANGE_CHANCE = 0.2;
+const SHIP_START_CLEARANCE = 150;
+const CREW_START_SPACING = 130;
+const TYPES = {
+  rocket: { radius: 14, mass: 4 },
+  ball_small: { radius: 8, mass: 3 },
+  ball_large: { radius: 16, mass: 8 },
+  hole: { radius: 12, mass: 100 },
 };
 
-export class GameEngine extends PIXI.utils.EventEmitter {
-  constructor(app, inputManager, audioManager) {
-    super();
-
-    this.app = app;
+export class GameEngine {
+  constructor(inputManager, audioManager, random = Math.random) {
     this.inputManager = inputManager;
     this.audioManager = audioManager;
-
-    // Game state
-    this.gameState = "stopped"; // stopped, running, paused
+    this.random = random;
+    this.listeners = new Map();
+    this.objects = [];
+    this.rockets = [];
+    this.balls = [];
+    this.holes = [];
+    this.kouleContacts = new Map();
+    this.gameState = "menu";
     this.level = 1;
     this.score = 0;
     this.lives = 3;
-    this.nextLifeAt = 500; // Next life awarded at this score
+    this.nextLifeAt = 500;
     this.playerCount = 1;
-    this.gameMode = "cooperative";
-
-    // Game objects
-    this.objects = [];
-    this.rockets = [];
-    this.balls = [];
-    this.effects = [];
-
-    // Containers
-    this.gameContainer = new PIXI.Container();
-    this.app.stage.addChild(this.gameContainer);
-
-    // Game loop
-    this.lastTime = 0;
-    this.deltaTime = 0;
-
-    // Physics settings
-    this.gravity = 0;
-    this.friction = 0.99;
-
-    // Gravity constants
-    this.GRAVITY_STRENGTH = 1000;
-    this.MIN_GRAVITY_DISTANCE = 30;
-    this.MAX_GRAVITY_DISTANCE = 150;
-
-    this.init();
+    this.rocketMasses = Array(5).fill(4); // Base mass plus earned upgrades, excluding sector assistance.
+    this.rocketAccelerations = Array(5).fill(BASE_ACCELERATION);
+    this.accumulator = 0;
+    this.nextObjectId = 0;
+    this.nextSpawnId = 0;
+    this.pendingSpawns = [];
+    this.sectorElapsed = 0;
+    this.sectorTicks = 0;
+    this.spawnAccumulator = 0;
+    this.pressureKey = null;
+    this.sectorPlan = getSectorPlan(this.level, this.playerCount);
   }
 
-  init() {
-    // Create background
-    this.createBackground();
-
-    // Setup game loop
-    this.app.ticker.add(this.gameLoop.bind(this));
-
-    console.log("GameEngine initialized");
+  on(name, listener) {
+    if (!this.listeners.has(name)) this.listeners.set(name, new Set());
+    this.listeners.get(name).add(listener);
+    return () => this.listeners.get(name).delete(listener);
   }
 
-  createBackground() {
-    const bg = new PIXI.Graphics();
-    bg.beginFill(0x000011);
-    bg.drawRect(0, 0, this.app.screen.width, this.app.screen.height);
-    bg.endFill();
-
-    // Add some stars
-    for (let i = 0; i < 50; i++) {
-      const star = new PIXI.Graphics();
-      star.beginFill(0x444444);
-      star.drawCircle(0, 0, Math.random() * 2 + 1);
-      star.endFill();
-      star.x = Math.random() * this.app.screen.width;
-      star.y = Math.random() * this.app.screen.height;
-      bg.addChild(star);
-    }
-
-    this.gameContainer.addChild(bg);
+  emit(name, data) {
+    this.listeners.get(name)?.forEach((listener) => listener(data));
   }
 
-  async startGame(config) {
-    this.playerCount = config.playerCount || 1;
-    this.level = config.level || 1;
-    this.gameMode = config.gameMode || "cooperative";
+  playSound(name) {
+    this.audioManager?.playSound(name);
+  }
+
+  startGame({ playerCount = 1 } = {}) {
+    this.playerCount = Math.max(1, Math.min(5, Math.trunc(playerCount) || 1));
+    this.level = 1;
     this.score = 0;
     this.lives = 3;
-    this.nextLifeAt = 500; // Reset life threshold
-
-    // Clear existing objects
-    this.clearGame();
-
-    // Initialize level
+    this.nextLifeAt = 500;
+    this.rocketMasses.fill(4);
+    this.rocketAccelerations.fill(BASE_ACCELERATION);
     this.initLevel();
-
-    // Start game loop
     this.gameState = "running";
-
-    this.emit("gameStarted", {
-      level: this.level,
-      playerCount: this.playerCount,
-      gameMode: this.gameMode,
-    });
-
-    console.log(
-      `Game started - Level: ${this.level}, Players: ${this.playerCount}`,
-    );
+    this.playSound("gameStart");
+    this.notify();
   }
 
   clearGame() {
-    // Remove all game objects
-    this.objects.forEach((obj) => {
-      if (obj.sprite && obj.sprite.parent) {
-        obj.sprite.parent.removeChild(obj.sprite);
-      }
-    });
-
     this.objects = [];
     this.rockets = [];
     this.balls = [];
-    this.effects = [];
+    this.holes = [];
+    this.kouleContacts.clear();
+    this.pendingSpawns = [];
+    this.sectorElapsed = 0;
+    this.sectorTicks = 0;
+    this.spawnAccumulator = 0;
+    this.pressureKey = null;
+    this.sectorPlan = getSectorPlan(this.level, this.playerCount, this.rocketMasses.map((mass, id) => ({
+      mass, acceleration: this.rocketAccelerations[id],
+    })));
+    this.accumulator = 0;
+    this.inputManager.resetKeys();
+    this.emit("clear");
   }
 
   initLevel() {
-    // Create rockets (players)
-    this.createRockets();
-
-    // Create balls based on level
-    this.createBalls();
-
-    // Create special objects
-    if (this.level > 1) {
-      this.createSpecialObjects();
-    }
-  }
-
-  createRockets() {
-    // Calculate proportional positions based on screen size
-    const screenWidth = this.app.screen.width;
-    const screenHeight = this.app.screen.height;
-
-    const rocketPositions = [
-      { x: screenWidth * 0.125, y: screenHeight * 0.5 }, // Left side, center
-      { x: screenWidth * 0.875, y: screenHeight * 0.5 }, // Right side, center
-      { x: screenWidth * 0.5, y: screenHeight * 0.167 }, // Top center
-      { x: screenWidth * 0.5, y: screenHeight * 0.833 }, // Bottom center
-      { x: screenWidth * 0.25, y: screenHeight * 0.333 }, // Left upper
+    this.clearGame();
+    // Keep the crew together so enemy placement always has ample space outside
+    // their reserved maneuvering area, even with a full late-sector crowd.
+    const formationRadius = this.playerCount === 1 ? 0 : CREW_START_SPACING / (2 * Math.sin(Math.PI / this.playerCount));
+    const margin = SHIP_START_CLEARANCE + SHIP_BOUNDING_RADIUS + formationRadius;
+    const center = {
+      x: margin + this.random() * (WORLD.width - margin * 2),
+      y: margin + this.random() * (WORLD.height - margin * 2),
+    };
+    const angle = this.random() * Math.PI * 2;
+    const positions = Array.from({ length: this.playerCount }, (_, playerId) => ({
+      x: center.x + Math.cos(angle + playerId * Math.PI * 2 / this.playerCount) * formationRadius,
+      y: center.y + Math.sin(angle + playerId * Math.PI * 2 / this.playerCount) * formationRadius,
+    }));
+    positions.forEach((position, playerId) => {
+      this.createRocket(position, playerId, this.playerCount === 1 ?
+        Math.atan2(WORLD.width / 2 - position.x, position.y - WORLD.height / 2) :
+        Math.atan2(position.x - center.x, center.y - position.y));
+    });
+    const initialTypes = [
+      ...Array(this.sectorPlan.initialHoles).fill("hole"),
+      ...Array(this.sectorPlan.initialHeavy).fill("ball_large"),
+      ...Array(this.sectorPlan.initialSmall).fill("ball_small"),
     ];
-
-    for (let i = 0; i < this.playerCount; i++) {
-      const safePosition = this.findSafeSpawnPosition(rocketPositions[i]);
-
-      const rocket = this.createGameObject({
-        type: GAME_CONSTANTS.ROCKET,
-        x: safePosition.x,
-        y: safePosition.y,
-        playerId: i,
-        color: GAME_CONSTANTS.ROCKET_COLORS[i],
-      });
-
-      this.rockets.push(rocket);
-    }
-  }
-
-  createBalls() {
-    const ballCount = Math.min(8 + this.level, 15);
-
-    for (let i = 0; i < ballCount; i++) {
-      // Create mix of small and large balls (75% small, 25% large)
-      const isLarge = Math.random() < 0.25;
-      const ballType = isLarge
-        ? GAME_CONSTANTS.BALL_LARGE
-        : GAME_CONSTANTS.BALL_SMALL;
-      const ballColor = isLarge
-        ? GAME_CONSTANTS.BALL_LARGE_COLOR
-        : GAME_CONSTANTS.BALL_SMALL_COLOR;
-
-      const ball = this.createGameObject({
-        type: ballType,
-        x: Math.random() * (this.app.screen.width - 100) + 50,
-        y: Math.random() * (this.app.screen.height - 100) + 50,
-        vx: (Math.random() - 0.5) * 2,
-        vy: (Math.random() - 0.5) * 2,
-        color: ballColor,
-      });
-
-      this.balls.push(ball);
-    }
-  }
-
-  createSpecialObjects() {
-    // Add holes
-    if (this.level > 2) {
-      for (let i = 0; i < Math.min(this.level - 2, 3); i++) {
-        this.createGameObject({
-          type: GAME_CONSTANTS.HOLE,
-          x: Math.random() * this.app.screen.width,
-          y: Math.random() * this.app.screen.height,
-          color: GAME_CONSTANTS.HOLE_COLOR,
-        });
-      }
-    }
-
-    // Add big balls
-    if (this.level > 3) {
-      for (let i = 0; i < Math.min(this.level - 3, 2); i++) {
-        this.createGameObject({
-          type: GAME_CONSTANTS.BBALL,
-          x: Math.random() * this.app.screen.width,
-          y: Math.random() * this.app.screen.height,
-          vx: Math.random() - 0.5,
-          vy: Math.random() - 0.5,
-          color: GAME_CONSTANTS.BBALL_COLOR,
-        });
-      }
-    }
-  }
-
-  // Find a safe spawn position that's not within gravitational pull of black holes
-  findSafeSpawnPosition(preferredPosition) {
-    // Check if preferred position is safe
-    if (
-      this.isPositionSafeFromGravity(preferredPosition.x, preferredPosition.y)
-    ) {
-      return preferredPosition;
-    }
-
-    // If not safe, try to find a safe position nearby
-    const maxAttempts = 50;
-    const minDistanceFromHole = this.MAX_GRAVITY_DISTANCE + 20; // Add buffer
-
-    for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      // Try positions in expanding circles around preferred position
-      const angle = (attempt * 137.5 * Math.PI) / 180; // Golden angle for good distribution
-      const radius = 50 + attempt * 10; // Expanding radius
-
-      const testX = preferredPosition.x + Math.cos(angle) * radius;
-      const testY = preferredPosition.y + Math.sin(angle) * radius;
-
-      // Keep within screen bounds
-      const clampedX = Math.max(
-        50,
-        Math.min(this.app.screen.width - 50, testX),
+    for (const type of initialTypes) {
+      const position = this.findPosition(65, (point) =>
+        this.objects.every((obj) => this.distance(point, obj) > TYPES[type].radius +
+          (obj.type === "rocket" ? SHIP_BOUNDING_RADIUS + SHIP_START_CLEARANCE : obj.radius + 24)),
       );
-      const clampedY = Math.max(
-        50,
-        Math.min(this.app.screen.height - 50, testY),
-      );
-
-      if (this.isPositionSafeFromGravity(clampedX, clampedY)) {
-        return { x: clampedX, y: clampedY };
-      }
+      this.createGameObject({ type, ...position });
     }
-
-    // If no safe position found, use a fallback position far from holes
-    console.warn("Could not find safe spawn position, using fallback");
-    return this.getFallbackSpawnPosition();
+    this.notify();
   }
 
-  // Check if a position is safe from gravitational pull of all holes
-  isPositionSafeFromGravity(x, y) {
-    for (const obj of this.objects) {
-      if (obj.type === GAME_CONSTANTS.HOLE && obj.live) {
-        const dx = obj.x - x;
-        const dy = obj.y - y;
-        const distance = Math.sqrt(dx * dx + dy * dy);
+  createRocket(position, playerId, rotation) {
+    const startingMass = getStartingShipMass(this.level);
+    return this.createGameObject({
+      type: "rocket", ...position, playerId, rotation,
+      mass: startingMass + (this.rocketMasses[playerId] - 4),
+      baseMass: startingMass,
+      acceleration: this.rocketAccelerations[playerId],
+    });
+  }
 
-        // Position is unsafe if within gravitational range
-        if (distance < this.MAX_GRAVITY_DISTANCE) {
-          return false;
+  respawnShips() {
+    // Keep the arena and its clocks intact; only replace the destroyed crew.
+    this.objects = this.objects.filter((obj) => obj.type !== "rocket");
+    this.rockets = [];
+    this.inputManager.resetKeys();
+    for (let playerId = 0; playerId < this.playerCount; playerId++) {
+      let position;
+      // A moving crowd may no longer have room for the opening clearance.
+      // Relax the buffer when needed, without moving enemies or arrival rings.
+      for (const padding of [SHIP_START_CLEARANCE, 100, 50, 24, 0]) {
+        position = this.tryFindPosition(SHIP_BOUNDING_RADIUS + padding, (point) =>
+          this.objects.every((obj) => !obj.live || this.distance(point, obj) > SHIP_BOUNDING_RADIUS +
+            (obj.type === "rocket" ? SHIP_BOUNDING_RADIUS + Math.min(padding, CREW_START_SPACING - 2 * SHIP_BOUNDING_RADIUS) :
+              obj.radius + padding)) &&
+          this.pendingSpawns.every((spawn) => this.distance(point, spawn) > SHIP_BOUNDING_RADIUS + TYPES[spawn.type].radius + padding),
+        );
+        if (position) break;
+      }
+      if (!position) throw new Error("Unable to find a safe ship respawn position.");
+      const rotation = Math.atan2(WORLD.width / 2 - position.x, position.y - WORLD.height / 2);
+      const ship = this.createRocket(position, playerId, rotation);
+      // Face the longest clear route, preferring the arena center on ties.
+      let bestDistance = -1;
+      for (let direction = 0; direction < 16; direction++) {
+        const heading = rotation + direction * Math.PI / 8;
+        let distance = 0;
+        for (let travel = 12; travel <= 120; travel += 12) {
+          const ahead = { ...ship, rotation: heading,
+            x: ship.x + Math.sin(heading) * travel, y: ship.y - Math.cos(heading) * travel };
+          if (touchesWall(ahead, WORLD) || this.objects.some((obj) => obj !== ship && obj.live && getContact(ahead, obj)) ||
+            this.pendingSpawns.some((spawn) => this.distance(ahead, spawn) <= SHIP_BOUNDING_RADIUS + TYPES[spawn.type].radius)) break;
+          distance = travel;
+        }
+        if (distance > bestDistance) { bestDistance = distance; ship.rotation = heading; }
+      }
+    }
+  }
+
+  distance(a, b) {
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  }
+
+  findPosition(margin, isSafe) {
+    const position = this.tryFindPosition(margin, isSafe);
+    if (position) return position;
+    throw new Error("Unable to find a safe arena position.");
+  }
+
+  tryFindPosition(margin, isSafe) {
+    for (let attempt = 0; attempt < 300; attempt++) {
+      const point = {
+        x: margin + this.random() * (WORLD.width - margin * 2),
+        y: margin + this.random() * (WORLD.height - margin * 2),
+      };
+      if (isSafe(point)) return point;
+    }
+    // Deterministic fallback also handles repeated random values during tests.
+    for (let y = margin; y <= WORLD.height - margin; y += 24) {
+      for (let x = margin; x <= WORLD.width - margin; x += 24) {
+        if (isSafe({ x, y })) return { x, y };
+      }
+    }
+    return null;
+  }
+
+  createGameObject({ type, upgrade = null, ...config }) {
+    const obj = {
+      id: this.nextObjectId++, type, ...TYPES[type],
+      x: 0, y: 0, vx: 0, vy: 0, fx: 0, fy: 0,
+      rotation: 0, playerId: -1, live: true, thrusting: false, reverseHeld: false,
+      acceleration: BASE_ACCELERATION, upgrade: null,
+      hasChangedColor: false,
+      lastHitPlayerId: null,
+      lastHitObjectId: null,
+      targetId: null,
+      baseMass: TYPES[type].mass,
+      baseAcceleration: BASE_ACCELERATION,
+      ...config,
+    };
+    if (upgrade) this.changeKouleColor(obj, upgrade);
+    this.objects.push(obj);
+    if (type === "rocket") this.rockets.push(obj);
+    else if (type === "hole") this.holes.push(obj);
+    else this.balls.push(obj);
+    return obj;
+  }
+
+  update(seconds) {
+    if (this.gameState !== "running") return;
+    this.accumulator += Math.max(seconds, 0);
+    while (this.accumulator + 1e-10 >= PHYSICS_STEP && this.gameState === "running") {
+      this.accumulator -= PHYSICS_STEP;
+      this.step(PHYSICS_STEP);
+    }
+  }
+
+  step(seconds) {
+    let remaining = seconds;
+    // Recheck speeds after each bump: repulsion can launch an object much faster
+    // than cruising speed, and it must not skip a hole or another object.
+    while (remaining > 1e-10) {
+      const speed = Math.max(1, ...this.objects.filter((obj) => obj.live && obj.type !== "hole").map((obj) =>
+        Math.max(Math.hypot(obj.vx, obj.vy), CRUISE_SPEED * obj.acceleration / BASE_ACCELERATION),
+      ));
+      const delta = Math.min(remaining, 6 / speed);
+      this.processInput(delta);
+      this.updatePhysics(delta);
+      this.checkCollisions();
+      remaining -= delta;
+    }
+    this.persistUpgrades();
+    this.checkGameState();
+    if (this.gameState === "running") this.updateReinforcements(seconds);
+  }
+
+  canSpawnAt(point, type, padding = 24) {
+    const radius = TYPES[type].radius;
+    return this.objects.every((obj) => !obj.live || this.distance(point, obj) > radius + obj.radius + padding) &&
+      this.pendingSpawns.every((spawn) => this.distance(point, spawn) > radius + TYPES[spawn.type].radius + padding);
+  }
+
+  queueReinforcement(type) {
+    if (this.objects.filter((obj) => obj.live).length + this.pendingSpawns.length >= MAX_LIVE_OBJECTS) return null;
+    const position = this.tryFindPosition(40, (point) => this.canSpawnAt(point, type));
+    if (!position) return null;
+    const spawn = { id: this.nextSpawnId++, type, ...position, remaining: SPAWN_WARNING_SECONDS };
+    this.pendingSpawns.push(spawn);
+    return spawn;
+  }
+
+  updateReinforcements(seconds) {
+    if (this.gameState !== "running") return;
+    this.sectorElapsed += seconds;
+    let changed = false;
+    const arriving = [];
+    this.pendingSpawns = this.pendingSpawns.filter((spawn) => {
+      spawn.remaining -= seconds;
+      if (spawn.remaining > 1e-10) return true;
+      arriving.push(spawn);
+      return false;
+    });
+    for (const spawn of arriving) {
+      // A pilot or ball may have entered the warning ring. Cancel that arrival
+      // instead of materializing an enemy on top of an existing object.
+      if (this.canSpawnAt(spawn, spawn.type, 4)) this.createGameObject({ type: spawn.type, x: spawn.x, y: spawn.y });
+      changed = true;
+    }
+    this.spawnAccumulator += seconds;
+    while (this.spawnAccumulator + 1e-10 >= 1 / ORIGINAL_HZ) {
+      this.spawnAccumulator -= 1 / ORIGINAL_HZ;
+      this.sectorTicks++;
+      if (this.sectorTicks <= this.sectorPlan.graceTicks) continue;
+      for (const rule of this.sectorPlan.reinforcements) {
+        const count = this.objects.filter((obj) => obj.live && obj.type === rule.type).length +
+          this.pendingSpawns.filter((spawn) => spawn.type === rule.type).length;
+        if (count < rule.limit && Math.floor(this.random() * rule.roll) === 0) {
+          changed = Boolean(this.queueReinforcement(rule.type)) || changed;
         }
       }
+    }
+    const pressure = this.pressureStatus();
+    const key = pressure.reinforcementsActive ? "active" : pressure.reinforcementSeconds;
+    if (key !== this.pressureKey) {
+      this.pressureKey = key;
+      this.emit("pressureUpdate", pressure);
+    }
+    if (changed) this.notify();
+  }
+
+  pressureStatus() {
+    const eligible = this.sectorPlan.reinforcements.length > 0;
+    return {
+      reinforcementSeconds: eligible ? Math.max(0, Math.ceil(this.sectorPlan.graceSeconds - this.sectorElapsed)) : null,
+      reinforcementsActive: eligible && this.sectorTicks > this.sectorPlan.graceTicks,
+    };
+  }
+
+  processInput(seconds) {
+    this.objects.forEach((obj) => { obj.fx = 0; obj.fy = 0; });
+    this.rockets.forEach((rocket) => {
+      if (!rocket.live) return;
+      const controls = this.inputManager.getPlayerControls(rocket.playerId);
+      rocket.rotation += ((controls.right ? 1 : 0) - (controls.left ? 1 : 0)) * TURN_SPEED * seconds;
+      // Reverse once per press, then keep thrusting along the new heading.
+      const reversePresses = this.inputManager.consumeReversePresses?.(rocket.playerId)
+        ?? (controls.down && !rocket.reverseHeld ? 1 : 0);
+      rocket.rotation += reversePresses * Math.PI;
+      rocket.reverseHeld = Boolean(controls.down);
+      rocket.rotation = (rocket.rotation + Math.PI * 2) % (Math.PI * 2);
+      const forward = controls.up || controls.down ? 1 : 0;
+      const thrust = THRUST_ACCELERATION * rocket.acceleration / BASE_ACCELERATION * rocket.mass;
+      const sin = Math.sin(rocket.rotation);
+      const cos = Math.cos(rocket.rotation);
+      rocket.fx = sin * forward * thrust;
+      rocket.fy = -cos * forward * thrust;
+      rocket.thrusting = forward !== 0;
+      if (controls.brake) {
+        rocket.vx *= Math.pow(0.95, seconds * 60);
+        rocket.vy *= Math.pow(0.95, seconds * 60);
+        rocket.fx -= rocket.vx * 6;
+        rocket.fy -= rocket.vy * 6;
+      }
+    });
+  }
+
+  updatePhysics(seconds) {
+    const drag = Math.exp(-DAMPING_RATE * seconds);
+    const response = (1 - drag) / DAMPING_RATE;
+    const motionResponse = response * MOTION_RESPONSE_SCALE;
+    this.objects.forEach((obj) => {
+      if (!obj.live || obj.type === "hole") return;
+      if (obj.type === "ball_small" || obj.type === "ball_large") {
+        const target = selectKouleTarget(obj, this.balls, this.rockets) || { x: WORLD.width / 2, y: WORLD.height / 2 };
+        const steering = getKouleSteering(obj, target);
+        const thrust = THRUST_ACCELERATION * obj.acceleration / BASE_ACCELERATION * obj.mass;
+        obj.fx = steering.x * thrust;
+        obj.fy = steering.y * thrust;
+      }
+      // Fractional original ticks: velocity matches geometric drag, while
+      // position includes the immediate movement caused by fresh thrust.
+      const ax = obj.fx / obj.mass;
+      const ay = obj.fy / obj.mass;
+      obj.x += obj.vx * motionResponse + ax / DAMPING_RATE * (seconds - motionResponse);
+      obj.y += obj.vy * motionResponse + ay / DAMPING_RATE * (seconds - motionResponse);
+      obj.vx = obj.vx * drag + ax * response;
+      obj.vy = obj.vy * drag + ay * response;
+      if (touchesWall(obj, WORLD)) {
+        this.destroyObject(obj, "wall");
+      }
+    });
+  }
+
+  checkCollisions() {
+    // An ongoing contact gets one roll, regardless of physics substeps. Require
+    // a small separation before allowing another roll, avoiding contact jitter.
+    for (const [key, [a, b]] of this.kouleContacts) {
+      if (!a.live || !b.live || this.distance(a, b) > a.radius + b.radius + 0.01) this.kouleContacts.delete(key);
+    }
+    for (let i = 0; i < this.objects.length; i++) {
+      for (let j = i + 1; j < this.objects.length; j++) {
+        const a = this.objects[i];
+        const b = this.objects[j];
+        if (!a.live || !b.live || (a.type === "hole" && b.type === "hole")) continue;
+        const contact = getContact(a, b);
+        if (contact) this.handleCollision(a, b, contact);
+      }
+    }
+  }
+
+  handleCollision(a, b, contact = getContact(a, b)) {
+    if (!contact) return;
+    if (a.type === "hole" || b.type === "hole") {
+      const hole = a.type === "hole" ? a : b;
+      const victim = a === hole ? b : a;
+      this.destroyObject(victim, "hole");
+      hole.mass += victim.mass;
+      return;
+    }
+    const ship = a.type === "rocket" ? a : b.type === "rocket" ? b : null;
+    const ball = ship === a ? b : a;
+    if (ship && ball.type.startsWith("ball_")) {
+      ball.lastHitPlayerId = ship.playerId;
+      ball.lastHitObjectId = ship.id;
+    }
+    if (!ship) {
+      a.lastHitObjectId = b.id;
+      b.lastHitObjectId = a.id;
+      this.handleKouleContact(a, b);
+    }
+    const { nx, ny, overlap } = contact;
+    const totalMass = a.mass + b.mass;
+    a.x -= nx * overlap * b.mass / totalMass;
+    a.y -= ny * overlap * b.mass / totalMass;
+    b.x += nx * overlap * a.mass / totalMass;
+    b.y += ny * overlap * a.mass / totalMass;
+    // Original GUMM repulsion depends on mass ratio, not impact velocity.
+    // Separation above makes each contact a bump, including stationary overlaps.
+    const ratio = a.mass / b.mass;
+    a.vx -= nx * COLLISION_KICK / ratio;
+    a.vy -= ny * COLLISION_KICK / ratio;
+    b.vx += nx * COLLISION_KICK * ratio;
+    b.vy += ny * COLLISION_KICK * ratio;
+    this.playSound("collision");
+  }
+
+  handleKouleContact(a, b) {
+    if (!a.live || !b.live || !a.type.startsWith("ball_") || !b.type.startsWith("ball_")) return;
+    const key = a.id < b.id ? `${a.id}:${b.id}` : `${b.id}:${a.id}`;
+    if (this.kouleContacts.has(key)) return;
+    this.kouleContacts.set(key, [a, b]);
+    // A carrier keeps its bonus until destruction. Random betrayal applies
+    // only to contacts between ordinary Koules.
+    if (a.upgrade || b.upgrade) return;
+    const eligible = [a, b].filter((ball) => !ball.hasChangedColor && !ball.upgrade);
+    if (!eligible.length || this.random() >= COLLISION_COLOR_CHANGE_CHANCE) return;
+    const ball = eligible.length === 1 ? eligible[0] : eligible[Math.floor(this.random() * eligible.length)];
+    this.changeKouleColor(ball, this.random() < 0.5 ? "M" : "A");
+  }
+
+  changeKouleColor(ball, upgrade) {
+    if (!ball.live || !ball.type.startsWith("ball_") || ball.hasChangedColor || ball.upgrade) return;
+    if (upgrade !== "M" && upgrade !== "A") return;
+    if (upgrade === "M") ball.mass += MASS_BONUS;
+    else ball.acceleration += ACCELERATION_BONUS;
+    ball.upgrade = upgrade;
+    ball.hasChangedColor = true;
+  }
+
+  transferKouleBonus(source, target) {
+    const upgrade = source.upgrade;
+    if (source.live || (upgrade !== "M" && upgrade !== "A") || !target.live || source === target) return false;
+    const toShip = target.type === "rocket";
+    if (!toShip && (!target.type.startsWith("ball_") || target.upgrade)) return false;
+    if (upgrade === "M") {
+      target.mass += Math.max(0, source.mass - source.baseMass);
+      source.mass = source.baseMass;
+    } else {
+      target.acceleration += Math.max(0, source.acceleration - source.baseAcceleration);
+      source.acceleration = source.baseAcceleration;
+    }
+    source.upgrade = null;
+    source.hasChangedColor = true;
+    if (!toShip) {
+      target.upgrade = upgrade;
+      target.hasChangedColor = true;
     }
     return true;
   }
 
-  // Get a fallback spawn position in the center of the screen
-  getFallbackSpawnPosition() {
-    return {
-      x: this.app.screen.width / 2,
-      y: this.app.screen.height / 2,
-    };
-  }
-
-  createGameObject(config) {
-    const obj = {
-      type: config.type,
-      x: config.x || 0,
-      y: config.y || 0,
-      vx: config.vx || 0,
-      vy: config.vy || 0,
-      fx: 0, // forces
-      fy: 0,
-      rotation: config.rotation || 0,
-      angularVelocity: 0,
-      radius: this.getRadius(config.type),
-      mass: this.getMass(config.type),
-      live: true,
-      playerId: config.playerId || -1,
-      color: config.color || 0xffffff,
-      sprite: null,
-      fx: 0,
-      fy: 0,
-    };
-
-    // Create sprite
-    obj.sprite = this.createSprite(obj);
-    this.gameContainer.addChild(obj.sprite);
-
-    this.objects.push(obj);
-    return obj;
-  }
-
-  createSprite(obj) {
-    // Create a container to hold both the graphics and mass text
-    const container = new PIXI.Container();
-    const graphics = new PIXI.Graphics();
-
-    switch (obj.type) {
-      case GAME_CONSTANTS.ROCKET:
-        // Draw rocket as triangle
-        graphics.beginFill(obj.color);
-        graphics.moveTo(0, -obj.radius);
-        graphics.lineTo(-obj.radius * 0.7, obj.radius * 0.7);
-        graphics.lineTo(obj.radius * 0.7, obj.radius * 0.7);
-        graphics.closePath();
-        graphics.endFill();
-
-        // Add thrust indicator
-        graphics.lineStyle(2, 0x00ffff);
-        graphics.moveTo(0, obj.radius * 0.7);
-        graphics.lineTo(0, obj.radius * 1.2);
-        break;
-
-      case GAME_CONSTANTS.BALL_SMALL:
-      case GAME_CONSTANTS.BALL_LARGE:
-        graphics.beginFill(obj.color);
-        graphics.drawCircle(0, 0, obj.radius);
-        graphics.endFill();
-        graphics.lineStyle(1, 0xffffff, 0.5);
-        graphics.drawCircle(0, 0, obj.radius);
-        break;
-
-      case GAME_CONSTANTS.BBALL:
-        graphics.beginFill(obj.color);
-        graphics.drawCircle(0, 0, obj.radius);
-        graphics.endFill();
-        graphics.lineStyle(2, 0xaaaaaa);
-        graphics.drawCircle(0, 0, obj.radius);
-        // Add pattern
-        graphics.lineStyle(1, 0x666666);
-        for (let i = 0; i < 8; i++) {
-          const angle = (i / 8) * Math.PI * 2;
-          graphics.moveTo(0, 0);
-          graphics.lineTo(
-            Math.cos(angle) * obj.radius,
-            Math.sin(angle) * obj.radius,
-          );
-        }
-        break;
-
-      case GAME_CONSTANTS.HOLE:
-        // Draw gravity field visualization (faint rings)
-        graphics.lineStyle(1, 0x333333, 0.3);
-        graphics.drawCircle(0, 0, this.MIN_GRAVITY_DISTANCE);
-        graphics.lineStyle(1, 0x222222, 0.2);
-        graphics.drawCircle(0, 0, this.MIN_GRAVITY_DISTANCE + 30);
-        graphics.lineStyle(1, 0x111111, 0.1);
-        graphics.drawCircle(0, 0, this.MIN_GRAVITY_DISTANCE + 60);
-
-        // Draw the hole itself
-        graphics.beginFill(0x000000);
-        graphics.drawCircle(0, 0, obj.radius);
-        graphics.endFill();
-        graphics.lineStyle(2, obj.color);
-        graphics.drawCircle(0, 0, obj.radius);
-        break;
-
-      case GAME_CONSTANTS.APPLE:
-        graphics.beginFill(0xff4444);
-        graphics.drawCircle(0, 0, obj.radius);
-        graphics.endFill();
-        graphics.lineStyle(1, 0xff8888);
-        graphics.drawCircle(0, 0, obj.radius);
-        break;
-
-      default:
-        graphics.beginFill(obj.color);
-        graphics.drawCircle(0, 0, obj.radius);
-        graphics.endFill();
+  destroyObject(obj, cause) {
+    if (!obj.live) return;
+    obj.live = false;
+    if (obj.type !== "rocket") {
+      this.awardDestructionBonus(obj);
+      // Fewer new bonuses: 10% A, 10% M, 80% none. A Koule can randomly
+      // change only once; inherited bonuses cannot create replacement drops.
+      let upgrade = null;
+      if (!obj.upgrade && !obj.hasChangedColor) {
+        const roll = this.random();
+        if (roll < DESTRUCTION_COLOR_CHANGE_CHANCE) upgrade = roll < DESTRUCTION_COLOR_CHANGE_CHANCE / 2 ? "A" : "M";
+      }
+      if (upgrade) this.spawnUpgrade(obj, upgrade, cause);
+      this.addScore((obj.type === "ball_large" ? 10 : 5) * (cause === "hole" ? 2 : 1));
     }
-
-    // Add the graphics to the container
-    container.addChild(graphics);
-
-    // Create mass text display above the object
-    const massText = new PIXI.Text(Math.round(obj.mass * 10) / 10, {
-      fontFamily: "Arial",
-      fontSize: 12,
-      fill: 0xffffff,
-      align: "center",
+    this.playSound(obj.type === "rocket" ? "rocketDeath" : cause === "hole" ? "ballInHole" : "objectDeath");
+    this.emit("effect", {
+      x: obj.x, y: obj.y,
+      color: obj.type === "rocket" ? PLAYER_COLORS[obj.playerId] : 0xffbf69, count: 16,
     });
-    massText.anchor.set(0.5, 1); // Center horizontally, bottom aligned
-    massText.x = 0;
-    massText.y = -obj.radius - 5; // Position above the object
-    container.addChild(massText);
-
-    // Store reference to mass text for updates
-    container.massText = massText;
-
-    container.x = obj.x;
-    container.y = obj.y;
-    container.rotation = obj.rotation;
-
-    return container;
+    this.notify();
   }
 
-  getRadius(type) {
-    switch (type) {
-      case GAME_CONSTANTS.ROCKET:
-        return GAME_CONSTANTS.ROCKET_RADIUS;
-      case GAME_CONSTANTS.BALL_SMALL:
-        return GAME_CONSTANTS.BALL_SMALL_RADIUS;
-      case GAME_CONSTANTS.BALL_LARGE:
-        return GAME_CONSTANTS.BALL_LARGE_RADIUS;
-      case GAME_CONSTANTS.BBALL:
-        return GAME_CONSTANTS.BBALL_RADIUS;
-      case GAME_CONSTANTS.HOLE:
-        return GAME_CONSTANTS.HOLE_RADIUS;
-      case GAME_CONSTANTS.APPLE:
-        return GAME_CONSTANTS.APPLE_RADIUS;
-      case GAME_CONSTANTS.INSPECTOR:
-        return GAME_CONSTANTS.INSPECTOR_RADIUS;
-      case GAME_CONSTANTS.LUNATIC:
-        return GAME_CONSTANTS.LUNATIC_RADIUS;
-      default:
-        return 10;
-    }
-  }
-
-  getMass(type) {
-    switch (type) {
-      case GAME_CONSTANTS.ROCKET:
-        return GAME_CONSTANTS.ROCKETM;
-      case GAME_CONSTANTS.BALL_SMALL:
-        return GAME_CONSTANTS.BALL_SMALL_MASS;
-      case GAME_CONSTANTS.BALL_LARGE:
-        return GAME_CONSTANTS.BALL_LARGE_MASS;
-      case GAME_CONSTANTS.BBALL:
-        return GAME_CONSTANTS.BBALLM;
-      case GAME_CONSTANTS.APPLE:
-        return GAME_CONSTANTS.APPLEM;
-      case GAME_CONSTANTS.INSPECTOR:
-        return GAME_CONSTANTS.INSPECTORM;
-      case GAME_CONSTANTS.LUNATIC:
-        return GAME_CONSTANTS.LUNATICM;
-      default:
-        return 1;
-    }
-  }
-
-  gameLoop(delta) {
-    if (this.gameState !== "running") return;
-
-    this.deltaTime = delta / 60; // Convert to seconds
-
-    // Process input
-    this.processInput();
-
-    // Update physics
-    this.updatePhysics();
-
-    // Check collisions
-    this.checkCollisions();
-
-    // Update objects
-    this.updateObjects();
-
-    // Check win/lose conditions
-    this.checkGameState();
-
-    // Update gravity effects
-    this.updateGravityEffects();
-
-    // Update score display
-    this.emit("scoreUpdate", {
-      score: this.score,
-      level: this.level,
-      lives: this.lives,
-    });
-  }
-
-  processInput() {
-    this.rockets.forEach((rocket, index) => {
-      if (!rocket.live) return;
-
-      const controls = this.inputManager.getPlayerControls(index);
-
-      // Reset forces
-      rocket.fx = 0;
-      rocket.fy = 0;
-
-      // Apply thrust forces based on input
-      const thrustForce = 0.8;
-      const brakeForce = 0.95;
-
-      if (controls.up) {
-        rocket.fy -= thrustForce;
-      }
-      if (controls.down) {
-        rocket.fy += thrustForce;
-      }
-      if (controls.left) {
-        rocket.fx -= thrustForce;
-      }
-      if (controls.right) {
-        rocket.fx += thrustForce;
-      }
-
-      // Brake - apply counter-force and direct velocity reduction
-      if (controls.brake) {
-        rocket.fx -= rocket.vx * 0.1;
-        rocket.fy -= rocket.vy * 0.1;
-        rocket.vx *= brakeForce;
-        rocket.vy *= brakeForce;
-      }
-    });
-  }
-
-  updatePhysics() {
-    this.objects.forEach((obj) => {
-      if (!obj.live) return;
-
-      // Apply gravitational forces from holes
-      this.applyGravity(obj);
-
-      // Apply forces to acceleration (F = ma, so a = F/m)
-      if (obj.fx !== undefined && obj.fy !== undefined) {
-        const ax = obj.fx / obj.mass;
-        const ay = obj.fy / obj.mass;
-
-        // Update velocity with acceleration
-        obj.vx += ax * this.deltaTime;
-        obj.vy += ay * this.deltaTime;
-      }
-
-      // Apply friction (different for rockets vs other objects)
-      const friction = obj.type === GAME_CONSTANTS.ROCKET ? 0.98 : 0.995;
-      obj.vx *= friction;
-      obj.vy *= friction;
-
-      // Cap maximum velocity to prevent runaway speeds
-      const maxVel = obj.type === GAME_CONSTANTS.ROCKET ? 8 : 6;
-      const vel = Math.sqrt(obj.vx * obj.vx + obj.vy * obj.vy);
-      if (vel > maxVel) {
-        obj.vx = (obj.vx / vel) * maxVel;
-        obj.vy = (obj.vy / vel) * maxVel;
-      }
-
-      // Update position
-      obj.x += obj.vx;
-      obj.y += obj.vy;
-
-      // Update rotation for rockets based on thrust direction
-      if (obj.type === GAME_CONSTANTS.ROCKET) {
-        if (obj.fx !== 0 || obj.fy !== 0) {
-          obj.rotation = Math.atan2(obj.fy, obj.fx) + Math.PI / 2;
-        }
-      }
-
-      // Keep objects within bounds
-      this.keepInBounds(obj);
-    });
-  }
-
-  keepInBounds(obj) {
-    const margin = obj.radius;
-
-    // Check for boundary collision
-    const hitLeft = obj.x < margin;
-    const hitRight = obj.x > this.app.screen.width - margin;
-    const hitTop = obj.y < margin;
-    const hitBottom = obj.y > this.app.screen.height - margin;
-
-    if (hitLeft || hitRight || hitTop || hitBottom) {
-      // Skip holes - they don't move and shouldn't die
-      if (obj.type === GAME_CONSTANTS.HOLE) {
-        return;
-      }
-
-      // All movable objects die when hitting walls
-      obj.live = false;
-
-      // Award points for destroying balls
-      if (obj.type === GAME_CONSTANTS.BALL_SMALL) {
-        this.score += 5; // 5 points for small ball wall destruction
-        this.checkExtraLife();
-      } else if (obj.type === GAME_CONSTANTS.BALL_LARGE) {
-        this.score += 10; // 10 points for large ball wall destruction (2x small)
-        this.checkExtraLife();
-      }
-
-      // Play appropriate death sound
-      if (obj.type === GAME_CONSTANTS.ROCKET) {
-        this.audioManager.playSound("rocketDeath");
-      } else {
-        this.audioManager.playSound("objectDeath");
-      }
-
-      // Add explosion effect with color based on object type
-      const explosionColor =
-        obj.type === GAME_CONSTANTS.ROCKET ? 0xff4444 : 0xffaa44;
-      this.createExplosion(obj.x, obj.y, explosionColor);
-    }
-  }
-
-  checkCollisions() {
-    for (let i = 0; i < this.objects.length; i++) {
-      for (let j = i + 1; j < this.objects.length; j++) {
-        const obj1 = this.objects[i];
-        const obj2 = this.objects[j];
-
-        if (!obj1.live || !obj2.live) continue;
-
-        const dx = obj2.x - obj1.x;
-        const dy = obj2.y - obj1.y;
-        const distance = Math.sqrt(dx * dx + dy * dy);
-        const minDistance = obj1.radius + obj2.radius;
-
-        if (distance < minDistance) {
-          this.handleCollision(obj1, obj2, dx, dy, distance);
-        }
-      }
-    }
-  }
-
-  handleCollision(obj1, obj2, dx, dy, distance) {
-    // Normalize collision vector
-    const nx = dx / distance;
-    const ny = dy / distance;
-
-    // Separate objects
-    const overlap = (obj1.radius + obj2.radius - distance) / 2;
-    obj1.x -= nx * overlap;
-    obj1.y -= ny * overlap;
-    obj2.x += nx * overlap;
-    obj2.y += ny * overlap;
-
-    // Calculate relative velocity
-    const dvx = obj2.vx - obj1.vx;
-    const dvy = obj2.vy - obj1.vy;
-    const dvn = dvx * nx + dvy * ny;
-
-    // Don't resolve if velocities are separating
-    if (dvn > 0) return;
-
-    // Calculate collision impulse
-    const impulse = (2 * dvn) / (obj1.mass + obj2.mass);
-
-    // Apply impulse
-    obj1.vx += impulse * obj2.mass * nx;
-    obj1.vy += impulse * obj2.mass * ny;
-    obj2.vx -= impulse * obj1.mass * nx;
-    obj2.vy -= impulse * obj1.mass * ny;
-
-    // Mass transfer based on relative velocities
-    this.handleMassTransfer(obj1, obj2);
-
-    // Handle special collision cases
-    this.handleSpecialCollisions(obj1, obj2);
-
-    // Play collision sound
-    this.audioManager.playSound("collision");
-  }
-
-  handleMassTransfer(obj1, obj2) {
-    // Skip mass transfer for special objects (holes, creators, etc.)
-    const transferableTypes = [
-      GAME_CONSTANTS.ROCKET,
-      GAME_CONSTANTS.BALL_SMALL,
-      GAME_CONSTANTS.BALL_LARGE,
-      GAME_CONSTANTS.BBALL,
-      GAME_CONSTANTS.APPLE,
-      GAME_CONSTANTS.INSPECTOR,
-      GAME_CONSTANTS.LUNATIC,
-    ];
-
-    if (
-      !transferableTypes.includes(obj1.type) ||
-      !transferableTypes.includes(obj2.type)
-    ) {
-      return;
-    }
-
-    // Calculate velocity magnitudes
-    const vel1 = Math.sqrt(obj1.vx * obj1.vx + obj1.vy * obj1.vy);
-    const vel2 = Math.sqrt(obj2.vx * obj2.vx + obj2.vy * obj2.vy);
-
-    // Only transfer mass if there's a significant velocity difference
-    if (Math.abs(vel1 - vel2) < GAME_CONSTANTS.VELOCITY_THRESHOLD) {
-      return;
-    }
-
-    // Determine which object is faster and which is slower
-    let fasterObj, slowerObj;
-    if (vel1 > vel2) {
-      fasterObj = obj1;
-      slowerObj = obj2;
-    } else {
-      fasterObj = obj2;
-      slowerObj = obj1;
-    }
-
-    // Calculate mass transfer amount (proportional to velocity difference)
-    const velocityDifference = Math.abs(vel1 - vel2);
-    const baseMassTransfer = slowerObj.mass * GAME_CONSTANTS.MASS_TRANSFER_RATE;
-    const massTransfer = baseMassTransfer * Math.min(velocityDifference / 5, 1); // Cap the multiplier
-
-    // Ensure slower object doesn't go below minimum mass
-    const actualMassTransfer = Math.min(
-      massTransfer,
-      slowerObj.mass - GAME_CONSTANTS.MIN_MASS_THRESHOLD,
+  spawnUpgrade(source, upgrade, cause) {
+    const margin = TYPES.ball_small.radius + 3;
+    const isSafe = (point) => this.objects.every((obj) =>
+      !obj.live || this.distance(point, obj) > obj.radius + TYPES.ball_small.radius + 4,
     );
-
-    // Only transfer if there's actually mass to transfer
-    if (actualMassTransfer > 0) {
-      slowerObj.mass -= actualMassTransfer;
-      fasterObj.mass += actualMassTransfer;
-
-      // Visual feedback: create small particle effect at collision point
-      const midX = (obj1.x + obj2.x) / 2;
-      const midY = (obj1.y + obj2.y) / 2;
-      this.createMassTransferEffect(midX, midY, actualMassTransfer);
+    let position;
+    // Keep the colored ball near the impact, clear of the wall or absorbing hole.
+    for (let attempt = 0; attempt < 96; attempt++) {
+      const angle = attempt * 2.399963229728653;
+      const radius = Math.ceil(attempt / 12) * 16;
+      const point = {
+        x: Math.max(margin, Math.min(WORLD.width - margin, source.x + Math.cos(angle) * radius)),
+        y: Math.max(margin, Math.min(WORLD.height - margin, source.y + Math.sin(angle) * radius)),
+      };
+      if (isSafe(point)) { position = point; break; }
     }
-  }
-
-  createMassTransferEffect(x, y, massAmount) {
-    // Create a small visual effect to indicate mass transfer
-    const effectSprite = new PIXI.Graphics();
-    effectSprite.beginFill(0x00ff00, 0.8); // Green glow
-    const size = Math.min(massAmount * 2, 8); // Scale effect with mass transferred
-    effectSprite.drawCircle(0, 0, size);
-    effectSprite.endFill();
-    effectSprite.x = x;
-    effectSprite.y = y;
-
-    this.gameContainer.addChild(effectSprite);
-
-    // Animate the effect
-    let alpha = 0.8;
-    let scale = 1;
-    const fadeOut = () => {
-      alpha -= 0.05;
-      scale += 0.02;
-      effectSprite.alpha = alpha;
-      effectSprite.scale.set(scale);
-
-      if (alpha > 0) {
-        requestAnimationFrame(fadeOut);
-      } else {
-        this.gameContainer.removeChild(effectSprite);
-        effectSprite.destroy();
-      }
-    };
-    fadeOut();
-  }
-
-  handleSpecialCollisions(obj1, obj2) {
-    // Ball into hole (scoring)
-    if (
-      ((obj1.type === GAME_CONSTANTS.BALL_SMALL ||
-        obj1.type === GAME_CONSTANTS.BALL_LARGE) &&
-        obj2.type === GAME_CONSTANTS.HOLE) ||
-      ((obj2.type === GAME_CONSTANTS.BALL_SMALL ||
-        obj2.type === GAME_CONSTANTS.BALL_LARGE) &&
-        obj1.type === GAME_CONSTANTS.HOLE)
-    ) {
-      const ball =
-        obj1.type === GAME_CONSTANTS.BALL_SMALL ||
-        obj1.type === GAME_CONSTANTS.BALL_LARGE
-          ? obj1
-          : obj2;
-      ball.live = false;
-      // Award points based on ball size
-      if (ball.type === GAME_CONSTANTS.BALL_SMALL) {
-        this.score += 10; // 10 points for small ball hole scoring
-      } else if (ball.type === GAME_CONSTANTS.BALL_LARGE) {
-        this.score += 20; // 20 points for large ball hole scoring (2x small)
-      }
-      this.checkExtraLife();
-      this.audioManager.playSound("ballInHole");
-      return;
-    }
-
-    // Rocket into hole (death)
-    if (
-      (obj1.type === GAME_CONSTANTS.ROCKET &&
-        obj2.type === GAME_CONSTANTS.HOLE) ||
-      (obj2.type === GAME_CONSTANTS.ROCKET && obj1.type === GAME_CONSTANTS.HOLE)
-    ) {
-      const rocket = obj1.type === GAME_CONSTANTS.ROCKET ? obj1 : obj2;
-      const hole = obj1.type === GAME_CONSTANTS.HOLE ? obj1 : obj2;
-
-      rocket.live = false;
-      this.audioManager.playSound("rocketDeath");
-      this.createExplosion(rocket.x, rocket.y, 0xff4444);
-      return;
-    }
-
-    // Rocket collision damage
-    if (
-      obj1.type === GAME_CONSTANTS.ROCKET ||
-      obj2.type === GAME_CONSTANTS.ROCKET
-    ) {
-      // Handle rocket damage logic here
-    }
-  }
-
-  updateObjects() {
-    this.objects.forEach((obj) => {
-      if (obj.sprite) {
-        obj.sprite.x = obj.x;
-        obj.sprite.y = obj.y;
-        obj.sprite.rotation = obj.rotation;
-
-        // Update mass display
-        if (obj.sprite.massText) {
-          obj.sprite.massText.text = Math.round(obj.mass * 10) / 10;
-        }
-
-        // Hide dead objects
-        obj.sprite.visible = obj.live;
-      }
+    position ??= this.findPosition(margin, isSafe);
+    const pickup = this.createGameObject({
+      type: "ball_small", ...position, upgrade, vx: source.vx, vy: source.vy,
+      lastHitPlayerId: source.lastHitPlayerId,
+      lastHitObjectId: source.lastHitObjectId,
     });
+    if (cause === "hole") pickup.vx = pickup.vy = 0;
+    if (cause === "wall") {
+      if (source.x <= source.radius) pickup.vx = Math.abs(pickup.vx);
+      if (source.x >= WORLD.width - source.radius) pickup.vx = -Math.abs(pickup.vx);
+      if (source.y <= source.radius) pickup.vy = Math.abs(pickup.vy);
+      if (source.y >= WORLD.height - source.radius) pickup.vy = -Math.abs(pickup.vy);
+    }
+    return pickup;
+  }
 
-    // Remove dead objects
-    this.objects = this.objects.filter((obj) => {
-      if (!obj.live && obj.sprite) {
-        this.gameContainer.removeChild(obj.sprite);
-        return false;
-      }
-      return true;
+  awardDestructionBonus(ball) {
+    if (ball.live) return;
+    const upgrade = ball.upgrade;
+    if (upgrade !== "M" && upgrade !== "A") return;
+    const playerId = ball.lastHitPlayerId ?? (this.playerCount === 1 ? 0 : null);
+    const recipient = ball.lastHitObjectId === null ?
+      this.rockets.find((rocket) => rocket.live && rocket.playerId === playerId) :
+      this.objects.find((obj) => obj.id === ball.lastHitObjectId);
+    if (!recipient || !this.transferKouleBonus(ball, recipient)) {
+      ball.hasChangedColor = true;
+      ball.upgrade = null;
+      return;
+    }
+    if (recipient.type !== "rocket") return;
+    this.addScore(10);
+    this.persistUpgrades();
+    this.playSound("powerUp");
+    this.emit("upgradeCollected", {
+      playerId: recipient.playerId, upgrade, mass: recipient.mass, acceleration: recipient.acceleration,
+    });
+  }
+
+  persistUpgrades() {
+    this.rockets.forEach((rocket) => {
+      this.rocketMasses[rocket.playerId] = rocket.live ? 4 + Math.max(0, rocket.mass - rocket.baseMass) : 4;
+      this.rocketAccelerations[rocket.playerId] = rocket.live ? rocket.acceleration : BASE_ACCELERATION;
     });
   }
 
   checkGameState() {
-    // Check if all balls are destroyed
-    const aliveBalls = this.objects.filter(
-      (obj) =>
-        obj.live &&
-        (obj.type === GAME_CONSTANTS.BALL_SMALL ||
-          obj.type === GAME_CONSTANTS.BALL_LARGE),
-    );
-
-    if (aliveBalls.length === 0) {
-      // Award level completion bonus
-      this.score += 100;
-
-      this.emit("levelComplete", {
-        level: this.level,
-        score: this.score,
-        levelBonus: 100,
-      });
-
-      // Check for extra life after level bonus
-      this.checkExtraLife();
-    }
-
-    // Check if all rockets are destroyed
-    const aliveRockets = this.rockets.filter((rocket) => rocket.live);
-    if (aliveRockets.length === 0) {
+    if (!this.rockets.some((rocket) => rocket.live)) {
       this.lives--;
+      this.rocketMasses.fill(4);
+      this.rocketAccelerations.fill(BASE_ACCELERATION);
       if (this.lives <= 0) {
-        this.emit("gameOver", {
-          score: this.score,
-          level: this.level,
-        });
+        this.gameState = "gameOver";
+        this.pendingSpawns = [];
+        this.playSound("gameOver");
+        this.emit("gameOver", this.snapshot());
       } else {
-        this.restartLevel();
+        this.respawnShips();
+        this.emit("lifeLost", this.snapshot());
       }
+      this.notify();
+    } else if (!this.balls.some((ball) => ball.live) && !this.pendingSpawns.some((spawn) => spawn.type !== "hole")) {
+      this.gameState = "levelComplete";
+      this.pendingSpawns = [];
+      this.addScore(100);
+      this.playSound("levelComplete");
+      this.emit("levelComplete", this.snapshot());
     }
   }
 
-  pause() {
-    this.gameState = "paused";
+  addScore(points) {
+    this.score += points;
+    while (this.score >= this.nextLifeAt) {
+      this.lives++;
+      this.nextLifeAt += 500;
+      this.playSound("levelComplete");
+      this.emit("extraLife", this.snapshot());
+    }
+    this.notify();
   }
 
-  resume() {
+  nextLevel() {
+    if (this.gameState !== "levelComplete") return;
+    this.persistUpgrades();
+    this.level++;
+    this.initLevel();
     this.gameState = "running";
+    this.notify();
   }
 
   restartLevel() {
-    this.clearGame();
+    this.persistUpgrades();
     this.initLevel();
     this.gameState = "running";
+    this.notify();
   }
 
-  applyGravity(obj) {
-    // Skip holes - they don't get affected by gravity
-    if (obj.type === GAME_CONSTANTS.HOLE) return;
-
-    // Apply gravitational pull from all holes
-    this.objects.forEach((hole) => {
-      if (!hole.live || hole.type !== GAME_CONSTANTS.HOLE) return;
-
-      const dx = hole.x - obj.x;
-      const dy = hole.y - obj.y;
-      const distance = Math.sqrt(dx * dx + dy * dy);
-
-      // Only apply gravity if within range and not too close
-      if (
-        distance < this.MAX_GRAVITY_DISTANCE &&
-        distance > this.MIN_GRAVITY_DISTANCE
-      ) {
-        // Calculate gravitational force (simplified physics)
-        const gravityForce = this.GRAVITY_STRENGTH / (distance * distance);
-
-        // Normalize direction vector
-        const nx = dx / distance;
-        const ny = dy / distance;
-
-        // Apply gravity force (add to existing forces)
-        obj.fx += nx * gravityForce;
-        obj.fy += ny * gravityForce;
-      }
-    });
+  pause() {
+    if (this.gameState === "running") this.gameState = "paused";
+    this.accumulator = 0;
+    this.inputManager.resetKeys();
+    this.rockets.forEach((rocket) => { rocket.reverseHeld = false; });
   }
 
-  updateGravityEffects() {
-    // Add subtle pulsing effect to holes to show they're active
-    this.objects.forEach((obj) => {
-      if (!obj.live || obj.type !== GAME_CONSTANTS.HOLE) return;
-
-      const time = Date.now() * 0.003;
-      const pulse = 0.8 + 0.2 * Math.sin(time);
-      if (obj.sprite) {
-        obj.sprite.alpha = pulse;
-      }
-    });
+  resume() {
+    if (this.gameState === "paused") this.gameState = "running";
+    this.accumulator = 0;
+    this.inputManager.resetKeys();
   }
 
-  createExplosion(x, y, color = 0xff4444) {
-    // Create simple explosion effect with particles
-    for (let i = 0; i < 8; i++) {
-      const particle = new PIXI.Graphics();
-      particle.beginFill(color);
-      particle.drawCircle(0, 0, 2);
-      particle.endFill();
-
-      particle.x = x;
-      particle.y = y;
-
-      const angle = (i / 8) * Math.PI * 2;
-      const speed = 2 + Math.random() * 3;
-      particle.vx = Math.cos(angle) * speed;
-      particle.vy = Math.sin(angle) * speed;
-      particle.life = 30; // frames to live
-
-      this.gameContainer.addChild(particle);
-
-      // Animate particle
-      const animateParticle = () => {
-        particle.life--;
-        particle.x += particle.vx;
-        particle.y += particle.vy;
-        particle.vx *= 0.95;
-        particle.vy *= 0.95;
-        particle.alpha = particle.life / 30;
-
-        if (particle.life <= 0) {
-          this.gameContainer.removeChild(particle);
-        } else {
-          requestAnimationFrame(animateParticle);
-        }
-      };
-      animateParticle();
-    }
+  snapshot() {
+    return {
+      score: this.score, level: this.level, lives: this.lives,
+      nextLifeAt: this.nextLifeAt, remainingBalls: this.balls.filter((ball) => ball.live).length + this.pendingSpawns.filter((spawn) => spawn.type !== "hole").length,
+      ...this.pressureStatus(),
+      pilots: this.rockets.map(({ playerId, mass, baseMass, acceleration, live }) => ({ playerId, mass, baseMass, acceleration, live })),
+    };
   }
 
-  // Check if player earned an extra life
-  checkExtraLife() {
-    if (this.score >= this.nextLifeAt) {
-      this.lives++;
-      this.nextLifeAt += 500; // Next life in another 500 points
-
-      // Play extra life sound and show feedback
-      this.audioManager.playSound("levelComplete"); // Use happy sound for extra life
-
-      this.emit("extraLife", {
-        score: this.score,
-        level: this.level,
-        lives: this.lives,
-        nextLifeAt: this.nextLifeAt,
-      });
-    }
-
-    // Always emit score update
-    this.emit("scoreUpdate", {
-      score: this.score,
-      level: this.level,
-      lives: this.lives,
-    });
-  }
-
-  stop() {
-    this.gameState = "stopped";
+  notify() {
+    this.emit("scoreUpdate", this.snapshot());
   }
 }

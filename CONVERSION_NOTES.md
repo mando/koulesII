@@ -1,5 +1,7 @@
 # KoulesII - Enhanced Conversion Notes
 
+> Historical notes for the original C-to-JavaScript/Pixi.js conversion. The game now uses Three.js; see `README.md` for the current architecture, controls, build, and testing instructions.
+
 ## Project Overview
 
 This document describes the conversion and enhancement of the classic Koules game from C (originally by Jan Hubicka, 1995) to KoulesII - a modern JavaScript/Pixi.js implementation with deadly walls, gravitational black holes, and acceleration-based physics.

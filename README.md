@@ -1,251 +1,142 @@
-# KoulesII - Enhanced Physics Space Game
+# KoulesII — Three.js Edition
 
-A modern JavaScript/Pixi.js evolution of the classic Koules game, originally created by Jan Hubicka in 1995. KoulesII features enhanced physics, deadly walls, and gravitational black holes for an extremely challenging space piloting experience.
+A top-down physics space game inspired by Jan Hubička’s original Koules (1995), rewritten with Three.js. Pilot a small rocket, push pursuing balls into black holes, and survive an arena whose walls destroy everything they touch. Play solo or share a keyboard with up to five pilots.
 
-## About KoulesII
+The arena uses an orthographic camera, lit 3D ships and faceted balls, animated accretion rings, a starfield, and particle explosions. Gameplay stays on a two-dimensional plane.
 
-KoulesII is an enhanced version of the classic fast-paced physics-based space game where players control rockets to push balls into holes while surviving in an extremely dangerous environment. The game features:
+## Run locally
 
-- **Acceleration-based controls** with realistic momentum and inertia
-- **Deadly walls** that destroy any object on contact
-- **Gravitational black holes** that pull objects toward them
-- **Instant death mechanics** for maximum challenge
-- Real-time physics simulation with enhanced collision detection
-- Multi-player support (up to 5 players)
-- Progressive difficulty levels
-- Retro-style graphics and procedural sound effects
+Use Node.js 22+ and npm:
 
-## Features
+```sh
+npm ci
+npm run dev
+```
 
-### Enhanced Game Mechanics
-- **Acceleration-Based Control**: Navigate your rocket using realistic thrust physics with momentum and inertia
-- **Deadly Environment**: All walls instantly destroy any object that touches them
-- **Gravitational Black Holes**: Holes pull nearby objects toward them - helpful for balls, deadly for rockets
-- **Enhanced Physics**: Realistic collision detection with mass-based interactions
-- **Ball Management**: Push balls into holes to score points without getting your rocket killed
-- **Extreme Challenge**: Every movement requires precision and planning
-- **Progressive Levels**: Increasing difficulty with more balls, obstacles, and gravitational hazards
-- **Multi-player**: Support for 1-5 players simultaneously in the ultimate survival challenge
+Open `http://localhost:3000`. Skip or read the opening transmission, choose a crew size, and select **Launch mission**. The flight manual is available from the menu. A browser with WebGL 2 and hardware acceleration is required.
 
-### Technical Features
-- **Modern JavaScript**: ES6+ modules and async/await
-- **Pixi.js Rendering**: Hardware-accelerated 2D graphics with particle effects
-- **Web Audio API**: Procedural sound generation with multiple sound types
-- **Enhanced Physics**: Force-based movement with gravitational calculations
-- **Responsive Design**: Scales to different screen sizes
-- **Cross-platform**: Runs in any modern web browser
-- **Real-time Effects**: Gravitational field visualization and explosion particles
+```sh
+npm run build       # Production site and a single-file offline game in dist/
+npm run preview     # Preview the production site
+npm run serve       # Preview on port 3000
+```
+
+For offline play, run `npm run build` and open **`dist/koules-standalone.html`** directly in your browser. Three.js, the game, and styles are embedded; no CDN or network connection is required. `npm run build:standalone` rebuilds just that file. The root `koules-standalone.html` is a development entry served by Vite.
 
 ## Controls
 
-### Player 1
-- **Arrow Keys**: Move rocket
-- **Spacebar**: Brake/Reverse thrust
+**Up** thrusts forward. **Down** flips the ship 180° once per press and thrusts along its new heading while held. **Left/right** rotate without applying thrust. Turning preserves your travel direction, but strong drag quickly settles the ship when you release thrust. The brake remains available as an extra assist.
 
-### Player 2
-- **WASD**: Move rocket
-- **Left Shift**: Brake/Reverse thrust
+| Pilot | Forward | Flip & thrust | Rotate left / right | Brake |
+| --- | --- | --- | --- | --- |
+| 1 · Blue | ↑ | ↓ | ← / → | Space |
+| 2 · Red | W | S | A / D | Shift |
+| 3 · Green | I | K | J / L | U |
+| 4 · Gold | Numpad 8 | Numpad 2 | Numpad 4 / 6 | Numpad 0 |
+| 5 · Purple | T | G | F / H | R |
 
-### Player 3
-- **IJKL**: Move rocket
-- **U**: Brake/Reverse thrust
+- **Esc** pauses or resumes. Losing window focus also pauses the game and releases held keys.
+- **R** restarts the current sector, retaining mission progress. With five pilots, use **Shift+R**, leaving R available as pilot 5’s brake.
+- **?** toggles mass and speed labels, including black-hole mass. Speed is shown in arena units per second.
+- **Sound on / off** toggles procedural Web Audio effects.
 
-### Player 4
-- **Numpad 8,4,6,2**: Move rocket
-- **Numpad 0**: Brake/Reverse thrust
+## Gameplay
 
-### Player 5
-- **TFGH**: Move rocket
-- **R**: Brake/Reverse thrust
+Clear all balls to advance. Both ball sizes pursue targets around the arena, falling back toward the center if none remain. Walls destroy balls and ships. Ordinary black holes are passive hazards: they absorb anything that touches them without attracting nearby objects.
 
-### Global Controls
-- **ESC**: Pause/Menu
-- **R**: Restart level (during gameplay)
+| Action | Small ball | Large ball |
+| --- | --- | --- |
+| Absorbed by a black hole | 10 points | 20 points |
+| Destroyed at a wall | 5 points | 10 points |
 
-## Installation
+Each cleared sector awards **100 bonus points**. Every **500 points** earns another life, including thresholds crossed by a level bonus. A crew shares its score and lives; a life is lost when every ship is destroyed. Replacement ships continue the current sector with its surviving Koules, hazards, and reinforcement timers intact. A new mission resets all progress.
 
-### Prerequisites
-- Node.js 14+ and npm
+Movement is tuned to Koules 1.4’s Medium settings, converted from its 25 Hz simulation to smooth 120 Hz physics:
 
-### Setup
-1. Install dependencies:
-   ```bash
-   npm install
-   ```
+- Rotation: **250° per second**.
+- Passive drag: retains **80% of velocity every 40 ms**; speed halves in about **0.124 seconds**.
+- Base sustained thrust: approaches **180 arena units per second** in the **960 × 720** logical arena, scaled from the original’s 640-wide field. There is no hard cap; collision bursts can travel faster.
+- Thrust response: matches the original’s thrust-then-drag-then-move ordering, including its first movement from rest. Fractional ticks preserve that response with smooth rendering and collision detection.
+- Impacts: strong mass-ratio repulsion based on the original `GUMM = 20`, including bumps between stationary overlapping objects. Bump strength is calibrated to the original coasting distance under drag. Routine mass transfer is disabled.
+- Starting mass: the original sector assistance gives a first-sector ship **5.33 mass** instead of the unassisted base **4**, making opening shoves stronger with less recoil. The bonus varies through sector 25 and ends at sector 26.
 
-2. Start the development server:
-   ```bash
-   npm run dev
-   ```
+Black holes still accumulate absorbed mass for debug statistics. Mass affects collision response without reducing thrust acceleration. The Down-to-flip action and optional brake are additions to the original rotation controls.
 
-4. Open your browser to `http://localhost:3000`
+Ship starts are randomized on each sector, restart, or replacement life. New sectors reserve at least 150 arena units of clear space beyond each hull before walls or starting enemies. Multiplayer crews start in a randomly positioned formation, with ships spaced apart and pointing outward. Replacement ships find clear positions among the surviving enemies and arrival rings, using a smaller buffer if the crowd requires it. Starting objects do not overlap. Special magnetic holes (`EHOLE`), springs, thieves/finders/stealing chips, inspectors, lunatics, deathmatch, network multiplayer, and touch controls are not implemented.
 
-### Quick Play
-For immediate gameplay, open `koules-standalone.html` directly in your browser - no installation required!
+## Sector progression
 
-### Build for Production
-```bash
+The base roster follows the original cooperative pacing, with extra pressure as crews progress:
+
+| Sector | Progression |
+| --- | --- |
+| 1 | Four ordinary balls in solo play; no holes, heavy balls, or reinforcements. M and A drops are available. |
+| 2 onward | Delayed ordinary-ball reinforcements become eligible, subject to density limits. |
+| 7 onward | Passive holes can arrive after the reinforcement grace period. |
+| 14 solo / 12 with a crew | Heavy-ball reinforcements become eligible. They have mass 8 versus an ordinary ball’s 3. |
+| 91 onward | Starting formations include a heavy ball for every crew. |
+
+Starting crowds grow roughly with the square root of the sector and scale with crew size, capped at 30 starting objects including ships. Solo examples: 4 balls in sector 1, 7 in sector 10, 11 in sector 50, and 13 in sector 99. Counts follow the original standard-arena formula; the browser scales that arena to fit the display.
+
+The base reinforcement grace period shrinks from **24 seconds in sector 2**, to **8 seconds in sector 10**, to **4.8 seconds in sector 50**. Afterward, spawn rolls use the original 25 Hz cadence and type-specific population limits.
+
+Later sectors respond to the crew’s progress, with eligible threats sometimes present from the start. Fast clears still advance immediately; there is no mandatory wait for additional waves.
+
+The arena footer shows the countdown and when reinforcements are active. Pulsing rings mark arrivals **two seconds in advance**. An occupied arrival point cancels that spawn instead of materializing a hazard on top of a ship. Pending enemy balls count toward clearing the sector; pending holes do not. Pausing and story transmissions freeze timers, while a sector restart resets them.
+
+Only implemented enemy types are scheduled. The original’s later special-enemy stages and final APPLE encounter remain unimplemented; sectors 100 onward currently retain sector 99’s bounded pacing instead of providing the original finale.
+
+## Story transmissions
+
+A new perspective crawl opens the game over the Three.js starfield. Its original script revisits the Dark Applepolisher and Earth’s deeply underfunded pilots. Shorter flight-control transmissions appear before sectors **1, 3, 7, 10, 20, 30, and 91**, plus **14 solo / 12 with a crew**, discussing controls, strange encounters, delayed holes, heavy reinforcements, and survival. They introduce only mechanics already implemented in this edition.
+
+- **Enter, Space, or Esc** skips a transmission; the on-screen button works with a mouse or touch.
+- Crawls finish automatically. Gameplay, scoring, and input remain frozen until the transmission ends.
+- **Read without motion** displays a static, scrollable transcript. Reduced-motion preferences select this view automatically; use its continue button or a skip key when ready.
+- **Replay opening transmission** is available from the main menu, including while a mission is paused. Replaying preserves that mission’s progress.
+- Uncheck **Show sector transmissions** in the menu to launch directly for the current page session. The opening remains available to replay.
+
+Returning from a background tab resumes the crawl; it does not run past while the page is hidden. Losing a life or manually restarting a sector does not replay its briefing. All text and visual effects are bundled into the offline export, with no font or asset downloads.
+
+## Architecture
+
+```text
+index.html                      Main Vite entry
+koules-standalone.html           Alternate development entry
+src/main.js                     Application, HUD, and lifecycle
+src/game/GameEngine.js           Rendering-independent physics and rules
+src/game/collisions.js           Shared ship outline and hull contact geometry
+src/game/progression.js          Original sector gates, counts, and reinforcement rules
+src/rendering/ThreeRenderer.js   Three.js scene, meshes, effects, and disposal
+src/rendering/smoke.js           Browser smoke-page diagnostics
+src/input/InputManager.js       Five keyboard schemes and input cleanup
+src/audio/AudioManager.js       Procedural Web Audio effects
+src/ui/MenuSystem.js            Menu visibility and focus
+src/ui/StorySystem.js           Narrative playback, skipping, and reading mode
+src/ui/storyContent.js          Opening and milestone transmission scripts
+src/ui/layout.js                Shared interface markup
+src/style.css                   Responsive interface styles
+scripts/build-standalone.mjs    Single-file offline export
+tests/                          Simulation and browser regression tests
+```
+
+Every entry point runs the same game. The simulation uses a fixed 120 Hz timestep, fractional original movement ticks with exact velocity decay, and adaptive motion increments for fast collisions; rendering runs at the browser’s refresh rate. Logical arena dimensions are 960 × 720, with a 4:3 canvas that scales to fit the viewport. Resizing does not move objects or reset progress. Removed meshes, materials, label textures, and particles release their GPU resources.
+
+Slow frames advance the full elapsed simulation time, preserving movement and turn rates. Paused time is excluded when a mission resumes.
+
+## Validation
+
+```sh
+npm test                         # Node's built-in simulation tests
+npx playwright install chromium  # One-time browser installation
+npm run test:browser             # Real browser rendering and interaction tests
 npm run build
 ```
 
-## Game Objects
+Browser tests build the game, then start development and production preview servers on ports 3000 and 4173. They cover progression gates, arrival warnings, countdowns, crawls, reading mode, frozen transitions, menus, controls, multiplayer, pause/restart, debug labels, audio toggling, progression, resizing, GPU cleanup, and `/test.html`. Production tests also verify the built site and offline export. Screenshots are written to the ignored `test-results/` directory.
 
-### Rockets
-- **Color**: Different colors for each player (blue, red, green, yellow, magenta)
-- **Enhanced Physics**: Acceleration-based movement with realistic momentum and inertia
-- **Deadly Vulnerability**: Instantly destroyed by wall contact or black hole collision
-- **Controls**: Force-based thrust system requiring precision and planning
-- **Gravity Resistance**: Must fight against black hole gravitational pull
+For a manual rendering check, visit `http://localhost:3000/test.html`; it reports whether the shared Three.js scene rendered. Inspect the browser console for errors and check thrust, rotation, braking, hazards, scoring, lives, and progression after gameplay changes.
 
-### Balls
-- **Regular Balls**: Standard targets to push into holes - die instantly if they hit walls
-- **Big Balls**: Larger, heavier balls with more mass (appear in higher levels) - also die on wall contact
-- **Letter Balls**: Special balls with power-ups (future feature)
+## Credits and license
 
-### Black Holes
-- **Gravitational Pull**: Holes now attract all nearby objects with realistic physics
-- **Dual Nature**: Help guide balls to scoring positions but deadly to rockets
-- **Visual Effects**: Pulsing animation and gravity field indicators show active gravitational zones
-- **Strategic Elements**: Create risk/reward positioning challenges
-
-### Special Objects (Higher Levels)
-- **Apples**: Bonus objects
-- **Inspectors**: Moving obstacles
-- **Lunatics**: Unpredictable moving objects
-
-## Game Modes
-
-### Cooperative Mode
-- All players work together to clear levels while surviving the deadly environment
-- Shared score and lives
-- Progress through increasingly difficult levels with more hazards
-- **Extreme Challenge**: Requires teamwork and precision to survive
-
-### Deathmatch Mode (Future Feature)
-- Players compete against each other in the hazardous environment
-- Last player standing wins
-- Wall and black hole deaths still apply
-- Environmental hazards become weapons
-
-## Technical Architecture
-
-### Core Components
-
-#### GameEngine
-- Main game loop and state management
-- Enhanced physics simulation with gravitational forces
-- Acceleration-based movement system
-- Advanced collision detection with death mechanics
-- Object lifecycle management
-- Win/lose condition checking
-- Particle effect system
-
-#### InputManager
-- Multi-player keyboard input handling
-- Configurable control schemes
-- Real-time input processing
-
-#### AudioManager
-- Web Audio API sound generation
-- Dynamic sound effects
-- Volume and settings management
-
-#### MenuSystem
-- Game state navigation
-- UI interaction handling
-- Settings management
-
-### Enhanced Physics System
-- **Acceleration-Based Movement**: Force integration with realistic momentum
-- **Gravitational Fields**: Black holes apply inverse-square law attraction forces
-- **Collision Detection**: Circle-based collision detection with death mechanics
-- **Momentum Conservation**: Mass-based realistic physics interactions
-- **Deadly Boundaries**: Screen edges instantly destroy all objects
-- **Force Application**: Multi-source force system (thrust + gravity)
-- **Velocity Limiting**: Maximum speed caps prevent runaway acceleration
-
-### Rendering Pipeline
-- **Pixi.js Graphics**: Hardware-accelerated sprite rendering
-- **Dynamic Objects**: Real-time sprite generation
-- **Visual Effects**: Particle systems and animations
-- **UI Overlay**: HTML/CSS-based interface
-
-## Development
-
-### Project Structure
-```
-src/
-├── main.js              # Entry point
-├── game/
-│   └── GameEngine.js    # Core game logic
-├── input/
-│   └── InputManager.js  # Input handling
-├── audio/
-│   └── AudioManager.js  # Sound management
-└── ui/
-    └── MenuSystem.js    # Menu navigation
-```
-
-### Key Features Implemented
-- ✅ Enhanced acceleration-based physics
-- ✅ Deadly wall collision system
-- ✅ Gravitational black hole mechanics
-- ✅ Multi-player input with 5-player support
-- ✅ Advanced collision detection with death mechanics
-- ✅ Procedural sound effects with multiple audio types
-- ✅ Particle explosion effects
-- ✅ Visual gravity field indicators
-- ✅ Menu system with detailed controls
-- ✅ Level progression with increasing difficulty
-
-### Future Enhancements
-- 🔄 Network multiplayer with synchronized deadly physics
-- 🔄 Advanced AI opponents that understand gravity and death mechanics
-- 🔄 Custom level editor with configurable gravity and death zones
-- 🔄 Power-up system (gravity shields, wall protection, etc.)
-- 🔄 Enhanced particle effects and visual feedback
-- 🔄 Mobile touch controls adapted for precision physics
-- 🔄 Difficulty modifiers (gravity strength, wall leniency)
-- 🔄 Spectator mode for watching the carnage
-
-## Performance
-
-The game is optimized for:
-- **60 FPS gameplay** with complex physics calculations on modern browsers
-- **Low memory usage** with efficient object pooling and particle cleanup
-- **Smooth physics** with fixed timestep gravitational calculations
-- **Responsive input** with minimal latency for precision control
-- **Efficient particle systems** for explosion and gravity effects
-- **Optimized collision detection** for deadly environment mechanics
-
-## Browser Compatibility
-
-- **Chrome/Chromium**: Full support
-- **Firefox**: Full support
-- **Safari**: Full support (iOS 11+)
-- **Edge**: Full support
-
-## Credits
-
-### Original Game
-- **Original Author**: Jan Hubicka (1995)
-- **Graphics**: Jan Hubicka and Kamil Toman
-- **Sounds**: Jan Hubicka
-
-### KoulesII Enhancement
-- **Enhanced Implementation**: Modern JavaScript with advanced physics
-- **Framework**: Pixi.js for hardware-accelerated rendering
-- **Audio**: Web Audio API with procedural sound generation
-- **Physics**: Acceleration-based movement with gravitational mechanics
-- **Death Systems**: Comprehensive collision-based destruction mechanics
-- **Visual Effects**: Particle explosions and gravity field visualization
-
-## License
-
-This project maintains the original GPL-2.0 license from the original Koules game.
-
-## Acknowledgments
-
-Special thanks to Jan Hubicka for creating the original Koules game and making it freely available. KoulesII builds upon the brilliant foundation of the original while adding extreme challenges and enhanced physics that push the gameplay to new levels of difficulty.
-
-The original game inspired a generation of indie game developers and remains a classic example of physics-based gameplay done right. KoulesII honors that legacy while creating an almost impossibly challenging experience that demands absolute precision and strategic thinking.
+Based on **Koules**, created by **Jan Hubička** in 1995, with original graphics by Jan Hubička and Kamil Toman. This project retains the **GPL-2.0** license. `CONVERSION_NOTES.md` records the historical C-to-JavaScript/Pixi.js conversion; current rendering and build instructions are documented here.
