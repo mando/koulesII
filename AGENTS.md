@@ -2,25 +2,13 @@
 
 ## Project Structure & Module Organization
 
-KoulesII is a browser game built with JavaScript, Three.js, and Vite. `index.html` loads `src/main.js`:
-
-- `src/game/GameEngine.js`: physics, collisions, scoring, and level progression.
-- `src/rendering/ThreeRenderer.js`: scene, meshes, particles, and GPU cleanup.
-- `src/input/InputManager.js`: multiplayer keyboard controls.
-- `src/audio/AudioManager.js`: procedural Web Audio effects.
-- `src/ui/`: menus, story crawls, and interface markup; `src/style.css` provides styling.
+KoulesII is a browser game built with JavaScript, Three.js, and Vite; `index.html` loads `src/main.js`.
 
 Graphics and sounds are procedural. All HTML entries share one implementation. `test.html` reports rendering diagnostics. `scripts/build-standalone.mjs` generates the offline game. Production output goes into `dist/`.
 
 ## Build, Test, and Development Commands
 
-- `npm ci`: install locked dependencies; use Node.js 22+.
-- `npm run dev`: start Vite at `http://localhost:3000` and open the browser.
-- `npm run build`: generate the production site and offline HTML in `dist/`.
-- `npm test`: run simulation regressions with Node’s test runner.
-- `npm run test:browser`: build and run Playwright checks; install Chromium first with `npx playwright install chromium`.
-- `npm run preview`: serve the production build locally.
-- `npm run serve`: preview the production build on port 3000.
+Scripts are in `package.json`. Use Node.js 22+; before `npm run test:browser`, install Chromium with `npx playwright install chromium`.
 
 Run the build before submitting JavaScript or configuration changes. Keep generated output and `node_modules/` out of contributions.
 
