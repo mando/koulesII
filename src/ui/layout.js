@@ -14,7 +14,7 @@ export const layout = `
         <div id="loading" class="loading">Preparing the arena…</div>
         <div id="ui-overlay" class="hud hidden">
           <div><span class="eyebrow">SCORE</span><strong id="score">000000</strong></div>
-          <div><span class="eyebrow">SECTOR</span><strong id="level">01</strong></div>
+          <div><span class="eyebrow" id="level-label">SECTOR</span><strong id="level">01</strong></div>
           <div><span class="eyebrow">SHIPS</span><strong id="ships" class="ships">5</strong></div>
           <div><span class="eyebrow">BALLS LEFT</span><strong id="balls-left">4</strong></div>
         </div>
@@ -25,8 +25,12 @@ export const layout = `
             <p>Bounce the balls out of your sector.<br>Keep your ship away from the edges.</p>
             <div class="mission-rules"><span><i class="ball-dot"></i> Clear the arena</span><span><i class="danger-dot"></i> Walls are deadly</span></div>
             <button id="resume-game" class="primary-button hidden">Resume flight <span>↗</span></button>
-            <label class="crew-label" for="player-count">FLIGHT CREW <select id="player-count"><option value="1">1 pilot — solo</option><option value="2">2 pilots — co-op</option><option value="3">3 pilots — co-op</option><option value="4">4 pilots — co-op</option><option value="5">5 pilots — co-op</option></select></label>
-            <label class="crew-label" for="control-mode">STEERING <select id="control-mode"><option value="direct">Direct — keys point the ship</option><option value="rotate">Rotate — turn, then thrust</option></select></label>
+            <div class="flight-settings">
+              <label class="crew-label" for="game-mode">MODE <select id="game-mode"><option value="cooperative">Cooperative</option><option value="deathmatch">Deathmatch</option></select></label>
+              <label class="crew-label" for="player-count">FLIGHT CREW <select id="player-count"><option value="1">1 pilot — solo</option><option value="2">2 pilots — co-op</option><option value="3">3 pilots — co-op</option><option value="4">4 pilots — co-op</option><option value="5">5 pilots — co-op</option></select></label>
+              <label class="crew-label" for="control-mode">STEERING <select id="control-mode"><option value="direct">Direct — point</option><option value="rotate">Rotate — turn</option></select></label>
+              <label class="crew-label" for="difficulty">DIFFICULTY <select id="difficulty"><option value="very-hard">Very hard</option><option value="hard">Hard</option><option value="medium" selected>Medium (original)</option><option value="easy">Easy</option><option value="very-easy">Very easy</option></select></label>
+            </div>
             <button id="start-game" class="primary-button">Launch mission <span>↗</span></button>
             <button id="show-controls" class="secondary-button">Flight manual / controls</button>
             <button id="replay-opening" class="story-replay">Replay opening transmission</button>
@@ -48,7 +52,8 @@ export const layout = `
             </tbody></table>
             <p class="manual-notes"><kbd>Esc</kbd> Pause / resume &nbsp; <kbd>R</kbd> Restart sector* &nbsp; <kbd>?</kbd> Debug stats<br><small>*Costs the same as losing the sector. Use Shift + R with five pilots; R is pilot 5’s brake.</small></p>
             <p class="manual-notes">Balls: 5 / 10 points at a wall, 10 / 20 in a hole, 1 per bump. A cleared sector pays 100 + 20 per ship left. Each pilot has five ships per sector, each shielded until it thrusts. Losing them all costs 100 points per pilot. Black holes absorb on contact.</p>
-            <p class="manual-notes">Early sectors contain ordinary balls. Holes can arrive from sector 7; heavy balls from sector 14 solo or 12 with a crew. After the countdown, reinforcements can appear in warning rings. Move clear before they arrive.</p>
+            <p class="manual-notes">New threats arrive with a transmission: holes (sector 7), heavy balls (14, or 12 with a crew), magnetic holes (21), spit (32), thieves (42), inspectors (71), lunatics (82), and the Applepolisher (100). Reinforcements appear in warning rings after the countdown.</p>
+            <p class="manual-notes">Deathmatch: one ship each per round. A wreck pays every pilot still flying 100, the last one 50 more. Alone, you fight a tethered lunatic for ±100.</p>
             <button id="back-to-menu" class="secondary-button">← Back to mission</button>
           </div>
         </section>
@@ -59,6 +64,14 @@ export const layout = `
         <section id="level-complete" class="menu hidden" aria-labelledby="level-complete-title"><div class="panel">
           <span class="eyebrow accent" id="level-bonus">ARENA CLEARED / +100 POINTS</span><h2 id="level-complete-title">Still in orbit.</h2><p>Flight control has another assignment.</p><div class="result-score" id="level-score">0</div>
           <button id="next-level" class="primary-button">Next sector <span>↗</span></button><button class="secondary-button return-menu">Main menu</button>
+        </div></section>
+        <section id="round-over" class="menu hidden" aria-labelledby="round-over-title"><div class="panel">
+          <span class="eyebrow accent" id="round-result">ROUND OVER</span><h2 id="round-over-title">Round over.</h2><p id="round-summary">Last ship flying.</p><div class="result-score scores" id="round-scores">0</div><span class="eyebrow">SCORES</span>
+          <button id="next-round" class="primary-button">Next round <span>↗</span></button><button class="secondary-button return-menu">Main menu</button>
+        </div></section>
+        <section id="mission-complete" class="menu hidden" aria-labelledby="mission-complete-title"><div class="panel">
+          <span class="eyebrow accent" id="mission-bonus">APPLEPOLISHER DESTROYED</span><h2 id="mission-complete-title">Mission complete.</h2><p>The invoice has been marked paid.</p><div class="result-score" id="mission-score">0</div><span class="eyebrow">FINAL SCORE</span>
+          <button id="play-again" class="primary-button">Fly again <span>↻</span></button><button class="secondary-button return-menu">Main menu</button>
         </div></section>
         <section id="story-screen" class="story-screen hidden" role="dialog" aria-modal="true" aria-labelledby="story-title" tabindex="-1">
           <header class="story-heading"><span id="story-kicker" class="eyebrow"></span><h2 id="story-title"></h2></header>

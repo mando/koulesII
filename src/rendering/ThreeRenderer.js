@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { WORLD, PLAYER_COLORS, LETTER_COLORS, OBJECT_RADII } from "../game/GameEngine.js";
+import { WORLD, PLAYER_COLORS, LETTER_COLORS, OBJECT_RADII, HOLE_TYPES } from "../game/GameEngine.js";
 import { WORLD_SCALE } from "../game/world.js";
 import { SHIP_OUTLINE, SHIP_BEVEL_SIZE, SHIP_BOUNDING_RADIUS } from "../game/collisions.js";
 import { ParticleField } from "./ParticleField.js";
@@ -30,7 +30,11 @@ const EXHAUST_SPREAD = 22 * Math.PI / 180;
 const EXHAUST_COLOR = 0xffc061;
 // Explosions and arrival clouds use one spark per square pixel of the object.
 const sparkCount = (radius) => Math.ceil(Math.PI * (radius / S) ** 2);
-const SPAWN_COLORS = { hole: 0xff9070, ball_large: 0xffcf70, ball_small: 0x8cdaec };
+const SPAWN_COLORS = {
+  hole: 0xff9070, ball_large: 0xffcf70, ball_small: 0x8cdaec, magnet: 0x74a8ff, inspector: 0xb7a6ff, lunatic: 0xff6ad5,
+};
+const MAGNET_COLOR = 0x74a8ff;
+const MAX_TETHERS = 64;
 
 function ring(radius, color, opacity = 1) {
   const points = Array.from({ length: 96 }, (_, i) => {
@@ -60,6 +64,15 @@ export class ThreeRenderer {
     this.spawnViews = new Map();
     this.particles = new ParticleField(SPARK_CAPACITY, WORLD);
     this.scene.add(this.particles.points);
+    // Spit tethers, drawn as lines from each ball to its ship like the original.
+    const tetherGeometry = new THREE.BufferGeometry();
+    tetherGeometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(MAX_TETHERS * 6), 3)
+      .setUsage(THREE.DynamicDrawUsage));
+    tetherGeometry.setDrawRange(0, 0);
+    this.tethers = new THREE.LineSegments(tetherGeometry,
+      new THREE.LineBasicMaterial({ color: 0xeaf6ff, transparent: true, opacity: 0.75 }));
+    this.tethers.frustumCulled = false;
+    this.scene.add(this.tethers);
     this.time = 0;
     this.scene.add(new THREE.AmbientLight(0xc6dcff, 2));
     const key = new THREE.DirectionalLight(0xe4efff, 3);
@@ -125,6 +138,8 @@ export class ThreeRenderer {
       const cockpit = new THREE.Mesh(new THREE.SphereGeometry(3 * S, 12, 8), new THREE.MeshStandardMaterial({ color: 0xe5f9ff, emissive: 0x74d9ff, emissiveIntensity: 0.6 }));
       cockpit.position.set(0, 3 * S, 6 * S);
       body.add(cockpit);
+      // Glows in the toolkit's color while the ship can steal.
+      root.userData.cockpit = cockpit;
       const flame = new THREE.Mesh(new THREE.ConeGeometry(3.5 * S, 18 * S, 12), new THREE.MeshBasicMaterial({ color: 0x8beaff, transparent: true, opacity: 0.85 }));
       flame.rotation.z = Math.PI;
       flame.position.set(0, -17 * S, 2 * S);
@@ -137,18 +152,80 @@ export class ThreeRenderer {
       root.add(shield);
       root.userData.shield = shield;
       root.userData.exhaust = 0;
-    } else if (obj.type === "hole") {
+    } else if (HOLE_TYPES.has(obj.type)) {
+      const magnet = obj.type === "magnet";
       const disc = new THREE.Mesh(new THREE.CircleGeometry(obj.radius, 48), new THREE.MeshBasicMaterial({ color: 0x000104 }));
       disc.position.z = 3;
       body.add(disc);
-      const accretion = new THREE.Mesh(new THREE.TorusGeometry(obj.radius + 5 * S, 1.7 * S, 8, 80), new THREE.MeshBasicMaterial({ color: 0xffb766 }));
+      const accretion = new THREE.Mesh(new THREE.TorusGeometry(obj.radius + 5 * S, 1.7 * S, 8, 80),
+        new THREE.MeshBasicMaterial({ color: magnet ? 0x9cc4ff : 0xffb766 }));
       body.add(accretion);
-      const outer = new THREE.Mesh(new THREE.TorusGeometry(obj.radius + 11 * S, 0.7 * S, 6, 80), new THREE.MeshBasicMaterial({ color: 0xf1784d, transparent: true, opacity: 0.65 }));
+      const outer = new THREE.Mesh(new THREE.TorusGeometry(obj.radius + 11 * S, 0.7 * S, 6, 80),
+        new THREE.MeshBasicMaterial({ color: magnet ? MAGNET_COLOR : 0xf1784d, transparent: true, opacity: 0.65 }));
       outer.rotation.x = 0.65;
       outer.position.z = 2;
       body.add(outer);
       root.userData.accretion = accretion;
       root.userData.outer = outer;
+      if (magnet) {
+        // Field lines that keep falling inward show the pull on ships.
+        root.userData.field = [0, 1, 2].map(() => {
+          const line = ring(obj.radius + 30 * S, MAGNET_COLOR, 0);
+          line.position.z = 1;
+          root.add(line);
+          return line;
+        });
+      }
+    } else if (obj.type === "inspector") {
+      // A faceted watcher that holds still against ships, circled by a scanning ring.
+      body.add(new THREE.Mesh(new THREE.OctahedronGeometry(obj.radius, 0), new THREE.MeshStandardMaterial({
+        color: 0xb7a6ff, emissive: 0x4b3a9a, emissiveIntensity: 0.5, metalness: 0.7, roughness: 0.3, flatShading: true,
+      })));
+      const lens = new THREE.Mesh(new THREE.SphereGeometry(4 * S, 12, 8),
+        new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xe4dcff, emissiveIntensity: 0.9 }));
+      lens.position.z = obj.radius * 0.8;
+      root.add(lens);
+      const scan = new THREE.Mesh(new THREE.TorusGeometry(obj.radius + 5 * S, 0.8 * S, 6, 64),
+        new THREE.MeshBasicMaterial({ color: 0xd4c9ff, transparent: true, opacity: 0.7 }));
+      root.add(scan);
+      root.userData.scan = scan;
+    } else if (obj.type === "lunatic") {
+      // Small, bright, and never still.
+      body.add(new THREE.Mesh(new THREE.IcosahedronGeometry(obj.radius, 0), new THREE.MeshStandardMaterial({
+        color: 0xff6ad5, emissive: 0xff2fb4, emissiveIntensity: 0.8, roughness: 0.4, flatShading: true,
+      })));
+      const halo = ring(obj.radius + 4 * S, 0xff9be3, 0.8);
+      halo.position.z = -1;
+      root.add(halo);
+      root.userData.halo = halo;
+    } else if (obj.type === "apple") {
+      // The Dark Applepolisher: a great apple with a stem, a leaf, and one eye
+      // low on its face, as in the original bitmap.
+      const skin = new THREE.Mesh(new THREE.SphereGeometry(obj.radius, 40, 28), new THREE.MeshStandardMaterial({
+        color: 0xb3182b, emissive: 0x4a0610, emissiveIntensity: 0.6, roughness: 0.35, metalness: 0.15,
+      }));
+      skin.scale.set(1, 0.94, 0.8);
+      body.add(skin);
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(1.4 * S, 2 * S, 20 * S, 8),
+        new THREE.MeshStandardMaterial({ color: 0x6b4426, roughness: 0.8 }));
+      stem.position.set(5 * S, obj.radius * 0.94 + 2 * S, 0);
+      stem.rotation.z = -0.45;
+      body.add(stem);
+      const leaf = new THREE.Mesh(new THREE.SphereGeometry(6 * S, 12, 8),
+        new THREE.MeshStandardMaterial({ color: 0x3fae5a, emissive: 0x124a22, emissiveIntensity: 0.5, roughness: 0.5 }));
+      leaf.scale.set(1.6, 0.6, 0.3);
+      leaf.position.set(-7 * S, obj.radius * 0.94 + 2 * S, 0);
+      leaf.rotation.z = 0.4;
+      body.add(leaf);
+      const eye = new THREE.Group();
+      eye.position.set(0, -(obj.radius - 15 * S), obj.radius * 0.8);
+      eye.add(new THREE.Mesh(new THREE.SphereGeometry(6 * S, 16, 12),
+        new THREE.MeshStandardMaterial({ color: 0xf4f6ff, emissive: 0x9aa4c4, emissiveIntensity: 0.4 })));
+      const pupil = new THREE.Mesh(new THREE.SphereGeometry(2.6 * S, 12, 8), new THREE.MeshBasicMaterial({ color: 0x05070c }));
+      pupil.position.z = 4.5 * S;
+      eye.add(pupil);
+      body.add(eye);
+      root.userData.pupil = pupil;
     } else {
       const large = obj.type === "ball_large";
       const color = LETTER_COLORS[obj.upgrade] ?? (large ? 0xc0a17b : 0x7f9aae);
@@ -163,6 +240,7 @@ export class ThreeRenderer {
       if (obj.upgrade) root.userData.upgradeGlow = outline;
     }
     root.userData.body = body;
+    root.userData.type = obj.type;
     root.userData.upgrade = obj.upgrade;
     this.scene.add(root);
     this.views.set(obj.id, root);
@@ -190,14 +268,14 @@ export class ThreeRenderer {
     }
     const label = view.userData.label;
     label.visible = true;
-    const text = `m ${obj.mass.toFixed(1)}${obj.type === "hole" ? "" : `  v ${Math.hypot(obj.vx, obj.vy).toFixed(1)}`}`;
+    const text = `m ${obj.mass.toFixed(1)}${HOLE_TYPES.has(obj.type) ? "" : `  v ${Math.hypot(obj.vx, obj.vy).toFixed(1)}`}`;
     if (view.userData.labelText === text) return;
     view.userData.labelText = text;
     const context = view.userData.canvas.getContext("2d");
     context.clearRect(0, 0, 256, 80);
     context.font = "26px monospace";
     context.textAlign = "center";
-    context.fillStyle = obj.type === "hole" ? "#ffbf69" : "#c6edff";
+    context.fillStyle = HOLE_TYPES.has(obj.type) ? "#ffbf69" : "#c6edff";
     context.fillText(text, 128, 48);
     label.material.map.needsUpdate = true;
   }
@@ -209,7 +287,8 @@ export class ThreeRenderer {
       if (!obj.live) continue;
       liveIds.add(obj.id);
       let view = this.views.get(obj.id);
-      if (view && view.userData.upgrade !== obj.upgrade) {
+      // Koules, lunatics, inspectors, and magnetic holes can turn into letters.
+      if (view && (view.userData.upgrade !== obj.upgrade || view.userData.type !== obj.type)) {
         disposeObject(view);
         this.views.delete(obj.id);
         view = null;
@@ -230,9 +309,36 @@ export class ThreeRenderer {
         shield.material.opacity = obj.shield > 1 ? 0.45 + Math.sin(this.time * 4) * 0.2 :
           (Math.sin(this.time * 30) > 0 ? 0.6 : 0.15);
         shield.scale.setScalar(1 + Math.sin(this.time * 4) * 0.04);
-      } else if (obj.type === "hole") {
-        view.userData.outer.rotation.z = this.time * 0.6;
+        const { cockpit } = view.userData;
+        if (cockpit.userData.thief !== obj.thief) {
+          cockpit.userData.thief = obj.thief;
+          cockpit.material.color.setHex(obj.thief ? LETTER_COLORS.S : 0xe5f9ff);
+          cockpit.material.emissive.setHex(obj.thief ? LETTER_COLORS.S : 0x74d9ff);
+        }
+      } else if (HOLE_TYPES.has(obj.type)) {
+        view.userData.outer.rotation.z = this.time * (obj.type === "magnet" ? -1.4 : 0.6);
         view.userData.accretion.scale.setScalar(1 + Math.sin(this.time * 2.5) * 0.04);
+        view.userData.field?.forEach((line, i) => {
+          const phase = (this.time * 0.6 + i / 3) % 1;
+          line.scale.setScalar(1 - phase * 0.6);
+          line.material.opacity = Math.sin(phase * Math.PI) * 0.55;
+        });
+      } else if (obj.type === "inspector") {
+        view.userData.body.rotation.y = this.time * 0.8;
+        view.userData.scan.rotation.x = 1.1 + Math.sin(this.time * 1.3) * 0.25;
+        view.userData.scan.rotation.y = this.time * 1.7;
+      } else if (obj.type === "lunatic") {
+        view.userData.body.rotation.x = this.time * 7;
+        view.userData.body.rotation.y = this.time * 5.3;
+        view.userData.halo.scale.setScalar(1 + Math.sin(this.time * 17) * 0.18);
+      } else if (obj.type === "apple") {
+        view.userData.body.rotation.z = Math.sin(this.time * 0.7) * 0.06;
+        // The eye follows the nearest ship.
+        const ship = engine.rockets.filter((rocket) => rocket.live)
+          .sort((a, b) => Math.hypot(a.x - obj.x, a.y - obj.y) - Math.hypot(b.x - obj.x, b.y - obj.y))[0];
+        const look = ship ? Math.atan2(obj.y - ship.y, ship.x - obj.x) : -Math.PI / 2;
+        view.userData.pupil.position.x = Math.cos(look) * 2.6 * S;
+        view.userData.pupil.position.y = Math.sin(look) * 2.6 * S;
       } else {
         view.userData.body.rotation.x = this.time * 0.12;
         view.userData.body.rotation.y = this.time * 0.18;
@@ -248,6 +354,25 @@ export class ThreeRenderer {
     }
     this.particles.update(engine.gameState === "paused" ? 0 : seconds);
     this.syncSpawnWarnings(engine.pendingSpawns);
+    this.syncTethers(engine);
+  }
+
+  syncTethers(engine) {
+    const position = this.tethers.geometry.attributes.position;
+    let count = 0;
+    for (const ball of engine.objects) {
+      if (count >= MAX_TETHERS || ball.tether === null || !ball.live) continue;
+      const ship = engine.rockets.find((rocket) => rocket.id === ball.tether && rocket.live);
+      if (!ship) continue;
+      position.setXYZ(count * 2, ball.x, WORLD.height - ball.y, 1);
+      position.setXYZ(count * 2 + 1, ship.x, WORLD.height - ship.y, 1);
+      count++;
+    }
+    if (count || this.tethers.geometry.drawRange.count) {
+      this.tethers.geometry.setDrawRange(0, count * 2);
+      position.needsUpdate = true;
+    }
+    this.tethers.visible = !this.cinematic;
   }
 
   sprayExhaust(view, ship, seconds) {
@@ -362,6 +487,7 @@ export class ThreeRenderer {
     this.views.forEach((view) => { view.visible = !active; });
     this.spawnViews.forEach((view) => { view.visible = !active; });
     this.particles.points.visible = !active;
+    this.tethers.visible = !active;
   }
 
   render() {

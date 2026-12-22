@@ -226,6 +226,8 @@ test("briefings align with holes and crew-dependent heavy-ball introductions", (
   assert.ok(getSectorStory(91));
 });
 
-test("post-campaign sectors use bounded late pressure until the finale is implemented", () => {
-  assert.deepEqual(getSectorPlan(10000), getSectorPlan(99));
+test("sector 100 is the finale, and no plan goes past it", () => {
+  assert.equal(getSectorPlan(99).finale, false);
+  assert.equal(getSectorPlan(100).finale, true);
+  assert.deepEqual(getSectorPlan(10000), getSectorPlan(100));
 });

@@ -106,7 +106,7 @@ test("touching a letter collects it once: A adds 0.13 acceleration, M adds 0.8 m
     assert.equal(ball.mass, 3);
     // The collection bump uses the pilot's new mass, as in the source.
     close(ball.vx, ship.mass / 3 * ORIGINAL_BUMP_SPEED);
-    assert.deepEqual(collected, [{ playerId: 0, upgrade, mass: ship.mass, acceleration: ship.acceleration }]);
+    assert.deepEqual(collected, [{ playerId: 0, upgrade, mass: ship.mass, acceleration: ship.acceleration, thief: false }]);
     assert.deepEqual(effects.map(({ color }) => color), [LETTER_COLORS[upgrade]]);
     assert.deepEqual(sounds.filter((name) => name === "powerUp"), ["powerUp"]);
     touch(engine, ship, ball);

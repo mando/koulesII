@@ -185,6 +185,9 @@ canvas {
 .ships span + span {
   margin-left: 0.4em;
 }
+.scores span + span {
+  margin-left: 0.6em;
+}
 .menu {
   position: absolute;
   inset: 0;
@@ -268,6 +271,16 @@ h2 {
   margin: 18px 0 12px;
 }
 .crew-label + .crew-label { margin-top: 0; }
+/* Mode, crew, steering, and difficulty share two rows, or stack when narrow. */
+.flight-settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  margin: 18px 0 12px;
+}
+.flight-settings .crew-label {
+  margin: 0;
+}
 select {
   display: block;
   margin-top: 8px;

@@ -9,8 +9,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Added
 - Sparks modeled on the original’s point effects, drawn in one batch. Deaths explode into one spark per square pixel of the object at original size (about 200 for a ball, 800 for a heavy ball, and 600 for a ship) that fly up to 450 arena units per second and last up to 4.4 seconds. Thrusting ships spray an exhaust plume, and arrivals gather a cloud of sparks onto their landing point during the two-second warning. A ball returning as a letter flashes in its letter color instead of exploding.
 - Bump points from the original cooperative game: every 25 Hz tick a ship touches a ball or another ship pays 1 point.
+- The original’s later threats, each announced by a new transmission:
+  - Magnetic holes (sector 21) pull unshielded ships and collapse after swallowing one object.
+  - Spit tethers (sector 32): a touched ball can tie itself to a ship with a spring line.
+  - Inspectors (sector 71) cannot be pushed by ships and bounce them back at twice their speed.
+  - Lunatics (sector 82) shove whatever they touch and chase it in, regardless of mass.
+- Thief (red T), goodie (gold G), and thief-toolkit (violet S) letters from sectors 42, 52, and 62. A thief strips upgrades for −30 points, a goodie pays a random bonus and 30 points, and the toolkit lets a ship steal a heavy ball’s weight or another ship’s upgrades once. A thief ship’s cockpit glows violet. From sector 52, thieves knocked into a wall come back as goodies. Lunatics, inspectors, and collapsing magnetic holes can also return as letters.
+- Sector 100: the Dark Applepolisher, a mass-34 apple that only moves when bumped and that holes cannot take. Knocking it into a wall pays 500 points, plays a final transmission, and shows a **Mission complete** screen with **Fly again**.
+- A **Difficulty** menu setting with the original’s five settings, from Very hard (slow, light ship; less drag) to Very easy (fast, heavy ship; softer bumps). Medium remains the default; a change applies from the next sector start or restart.
+- **Deathmatch** mode from the original. Each pilot flies one ship per round with a separate score; every survivor scores 100 when a ship goes down, and the last one flying 50 more. Lunatics, holes, inspectors, and magnetic holes keep the pressure on, letters are more generous, and ships can tether each other. A lone pilot fights a lunatic tied to the ship instead, gaining or losing 100 per round; deathmatch scores can go negative. A **Round over** screen shows the scores and starts the next round.
+- Knockout points for inspectors (20) and lunatics (10), doubled in a hole.
 
 ### Changed
+- The main menu sets mode, crew, steering, and difficulty in two rows, with shorter option labels.
+- Sectors past 99 no longer repeat sector 99’s pacing; sector 100 is the final sector.
+- The flight manual lists the sector where each threat first arrives.
+- The crew score never drops below zero, including after a thief letter.
 - Ships, balls, and black holes are 1.5× larger, matching the scale the 960 × 720 arena already applies to speed and bump strength. The arena is now as crowded relative to its objects as the original 640 × 460 field, and walls are as close.
 
 ## [2026-12-21]

@@ -867,3 +867,109 @@ test("explosions, exhaust and arrival clouds share one spark batch, as the origi
   });
   expect(await page.evaluate(() => window.koulesGame.view.particles.active)).toBe(0);
 });
+
+test("difficulty, later threats, spit tethers, and the Applepolisher finale run in the real game loop", async ({ page }) => {
+  await page.locator("#difficulty").selectOption("very-easy");
+  await page.getByRole("button", { name: "Launch mission" }).click();
+  // Very easy: the original's fast, heavy ship (mass 7, with sector 1's assistance).
+  expect(await page.evaluate(() => {
+    const { difficulty, rockets } = window.koulesGame.gameEngine;
+    return [difficulty, rockets[0].mass, rockets[0].acceleration];
+  })).toEqual(["very-easy", 7 * (1 + 5 / 15), 2]);
+
+  await page.evaluate(() => {
+    const engine = window.koulesGame.gameEngine;
+    engine.level = 85;
+    engine.initLevel();
+    engine.objects = [];
+    engine.rockets = [];
+    engine.pendingSpawns = [];
+    const ship = engine.createRocket({ x: 150, y: 360 }, 0, Math.PI / 2, 100);
+    ship.thief = true;
+    engine.createGameObject({ type: "magnet", x: 480, y: 120 });
+    engine.createGameObject({ type: "inspector", x: 800, y: 200 });
+    engine.createGameObject({ type: "lunatic", x: 800, y: 560 });
+    engine.createGameObject({ type: "ball_small", x: 260, y: 360, tether: ship.id });
+    for (const [i, upgrade] of ["T", "G", "S"].entries()) {
+      engine.createGameObject({ type: "ball_small", upgrade, x: 420 + i * 80, y: 600 });
+    }
+    engine.random = () => 0.99;
+  });
+  await expect.poll(() => page.evaluate(() => {
+    const { view } = window.koulesGame;
+    return [...view.views.values()].map((v) => v.userData.upgrade ?? v.userData.type).sort();
+  })).toEqual(["G", "S", "T", "ball_small", "inspector", "lunatic", "magnet", "rocket"]);
+  const scene = await page.evaluate(() => {
+    const { view, gameEngine } = window.koulesGame;
+    const ship = view.views.get(gameEngine.rockets[0].id);
+    return { tether: view.tethers.geometry.drawRange.count, cockpit: ship.userData.cockpit.material.color.getHex() };
+  });
+  expect(scene).toEqual({ tether: 2, cockpit: 0xc58cff });
+  await page.screenshot({ path: "test-results/threats.png" });
+
+  // The finale: the Applepolisher alone ends it, with the closing transmission.
+  await page.evaluate(() => {
+    document.getElementById("show-stories").checked = true;
+    const engine = window.koulesGame.gameEngine;
+    engine.level = 100;
+    engine.initLevel();
+    engine.gameState = "running";
+  });
+  await expect.poll(() => page.evaluate(() =>
+    [...window.koulesGame.view.views.values()].some((v) => v.userData.type === "apple"))).toBe(true);
+  await page.screenshot({ path: "test-results/finale.png" });
+  await page.evaluate(() => {
+    const engine = window.koulesGame.gameEngine;
+    for (const ball of engine.balls) if (ball.type !== "apple") ball.live = false;
+  });
+  await page.waitForTimeout(100);
+  expect(await page.evaluate(() => window.koulesGame.gameEngine.gameState)).toBe("running");
+  await page.evaluate(() => {
+    const engine = window.koulesGame.gameEngine;
+    engine.destroyObject(engine.balls.find((ball) => ball.type === "apple"), "wall");
+  });
+  await expect(page.locator("#story-screen")).toHaveAttribute("data-story", "finale");
+  await page.locator("#story-skip").click();
+  await expect(page.locator("#mission-complete")).toBeVisible();
+  await expect(page.locator("#game-status")).toHaveText("MISSION COMPLETE");
+  await expect(page.locator("#mission-score")).toHaveText(/\d/);
+  await page.getByRole("button", { name: "Fly again" }).click();
+  await page.locator("#story-skip").click();
+  await expect.poll(() => page.evaluate(() => [window.koulesGame.gameEngine.level, window.koulesGame.gameEngine.gameState]))
+    .toEqual([1, "running"]);
+});
+
+test("deathmatch rounds keep per-pilot scores and end with the last ship flying", async ({ page }) => {
+  await page.locator("#game-mode").selectOption("deathmatch");
+  await expect(page.locator("#player-count option[value='1']")).toHaveText("1 pilot vs lunatic");
+  await page.locator("#player-count").selectOption("3");
+  await page.locator("#show-stories").check();
+  await page.getByRole("button", { name: "Launch mission" }).click();
+  // No transmission: deathmatch goes straight into the round.
+  await expect(page.locator("#story-screen")).toBeHidden();
+  await expect(page.locator("#level-label")).toHaveText("ROUND");
+  await expect(page.locator("#score")).toHaveText("000000000000");
+  await page.evaluate(() => {
+    const engine = window.koulesGame.gameEngine;
+    engine.destroyObject(engine.rockets[1], "wall");
+  });
+  await expect(page.locator("#score span")).toHaveText(["0100", "0000", "0100"]);
+  await expect(page.locator("#notification")).toHaveText("Pilot 2 is down");
+  // R cannot reset a deathmatch round.
+  await page.keyboard.press("r");
+  expect(await page.evaluate(() => window.koulesGame.gameEngine.rockets.filter((ship) => ship.live).length)).toBe(2);
+  await page.evaluate(() => {
+    const engine = window.koulesGame.gameEngine;
+    engine.destroyObject(engine.rockets[2], "wall");
+  });
+  await expect(page.locator("#round-over")).toBeVisible();
+  await expect(page.locator("#round-result")).toHaveText("ROUND OVER / PILOT 1 WINS");
+  await expect(page.locator("#round-scores span")).toHaveText(["0250", "0000", "0100"]);
+  await expect(page.locator("#game-status")).toHaveText("ROUND OVER");
+  await page.screenshot({ path: "test-results/round-over.png" });
+  await page.getByRole("button", { name: "Next round" }).click();
+  await expect(page.locator("#level")).toHaveText("02");
+  await page.evaluate(() => window.koulesGame.gameEngine.addPilotScore(1, -30));
+  await expect(page.locator("#score span")).toHaveText(["0250", "−030", "0100"]);
+  expect(await page.evaluate(() => window.koulesGame.gameEngine.rockets.filter((ship) => ship.live).length)).toBe(3);
+});

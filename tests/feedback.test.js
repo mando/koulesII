@@ -13,7 +13,10 @@ function arena() {
 }
 
 test("objects keep koules.h proportions to the arena, so it is as crowded as the original", () => {
-  assert.deepEqual(OBJECT_RADII, { rocket: 21, ball_small: 12, ball_large: 24, hole: 18 });
+  // koules.h ROCKET 14, BALL 8, BBALL 16, HOLE and EHOLE 12, INSPECTOR 14, LUNATIC 5, APPLE 32.
+  assert.deepEqual(OBJECT_RADII, {
+    rocket: 21, ball_small: 12, ball_large: 24, hole: 18, magnet: 18, inspector: 21, lunatic: 7.5, apple: 48,
+  });
   assert.equal(WORLD_SCALE, 1.5);
   assert.equal(SHIP_OUTLINE[0].y, 16 * WORLD_SCALE);
   // Room per Koule, in Koule areas: 640 × 460 with radius 8 in the original.
