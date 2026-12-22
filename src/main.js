@@ -43,16 +43,11 @@ export class KoulesGame {
 
   setupEvents() {
     const listen = (target, event, callback) => target.addEventListener(event, callback, { signal: this.events.signal });
-    listen($("start-game"), "click", () => this.startGame(Number($("player-count").value)));
+    listen($("start-game"), "click", () => this.startGame());
     listen($("control-mode"), "change", (event) => this.setControlMode(event.target.value));
     // Like the original menu, a new setting applies from the next sector start.
     listen($("difficulty"), "change", (event) => this.gameEngine.setDifficulty(event.target.value));
-    listen($("play-again"), "click", () => this.startGame(Number($("player-count").value)));
-    listen($("game-mode"), "change", () => this.labelCrews());
-    listen($("next-round"), "click", () => {
-      this.gameEngine.nextRound();
-      this.enterFlight();
-    });
+    listen($("play-again"), "click", () => this.startGame());
     listen($("resume-game"), "click", () => this.resumeGame());
     listen($("show-controls"), "click", () => this.menuSystem.show("controls-menu"));
     listen($("replay-opening"), "click", () => this.showOpening());
@@ -85,26 +80,14 @@ export class KoulesGame {
     this.gameEngine.on("pressureUpdate", (data) => this.updatePressure(data));
     this.gameEngine.on("effect", (data) => this.view.createExplosion(data));
     this.gameEngine.on("clear", () => this.view.clear());
-    this.gameEngine.on("shipLost", ({ playerId, ships }) => this.notify(this.describeShipLoss(playerId, ships)));
+    this.gameEngine.on("shipLost", ({ ships }) => this.notify(`Ship lost · ${
+      ships === 0 ? "no ships left" : ships === 1 ? "last ship incoming" : `${ships} ships left`}`));
     this.gameEngine.on("sectorLost", (data) => {
       clearTimeout(this.notificationTimer);
       $("notification").classList.add("hidden");
       $("loss-penalty").textContent = data.penalty ? `SECTOR LOST / −${data.penalty} POINTS` : "SECTOR LOST";
       $("lost-score").textContent = data.score.toLocaleString();
       this.menuSystem.show("sector-lost");
-      this.updateStatus();
-    });
-    this.gameEngine.on("roundOver", (data) => {
-      clearTimeout(this.notificationTimer);
-      $("notification").classList.add("hidden");
-      const solo = data.scores.length === 1;
-      $("round-result").textContent = solo ? (data.points > 0 ? `LUNATIC DOWN / +${data.points}` :
-        data.points < 0 ? `SHIP LOST / −${-data.points}` : "ROUND OVER") :
-        data.winner === null ? "ROUND OVER / NO SURVIVORS" : `ROUND OVER / PILOT ${data.winner + 1} WINS`;
-      $("round-over-title").textContent = data.winner === null ? "Nobody flies home." : solo ? "Still flying." : "Last ship flying.";
-      $("round-summary").textContent = solo ? "The next round sends another lunatic." : "Every pilot gets a fresh ship next round.";
-      $("round-scores").innerHTML = this.formatScores(data.scores);
-      this.menuSystem.show("round-over");
       this.updateStatus();
     });
     this.gameEngine.on("missionComplete", (data) => {
@@ -143,36 +126,10 @@ export class KoulesGame {
       else if (this.gameEngine.gameState === "paused") this.resumeGame();
     } else if (event.key === "?") {
       this.displayStats = !this.displayStats;
-    } else if (event.key.toLowerCase() === "r" && this.gameEngine.gameState === "running" &&
-      this.gameEngine.mode !== "deathmatch" &&
-      (this.gameEngine.playerCount < 5 || event.shiftKey)) {
+    } else if (event.key.toLowerCase() === "r" && this.gameEngine.gameState === "running") {
       const penalty = this.gameEngine.abandonSector();
       this.notify(penalty ? `Sector restarted · −${penalty} points` : "Sector restarted");
     }
-  }
-
-  labelCrews() {
-    // Crew sizes read differently in each mode; a lone deathmatch pilot faces a lunatic.
-    const deathmatch = $("game-mode").value === "deathmatch";
-    for (const option of $("player-count").options) {
-      const pilots = Number(option.value);
-      option.textContent = pilots === 1 ? (deathmatch ? "1 pilot vs lunatic" : "1 pilot — solo") :
-        deathmatch ? `${pilots} pilots` : `${pilots} pilots — co-op`;
-    }
-  }
-
-  formatScore(score, digits) {
-    return score < 0 ? `−${String(-score).padStart(digits - 1, "0")}` : String(score).padStart(digits, "0");
-  }
-
-  formatScores(scores) {
-    return scores.map((score, playerId) => `<span class="pilot-${playerId + 1}">${this.formatScore(score, 4)}</span>`).join("");
-  }
-
-  describeShipLoss(playerId, ships) {
-    if (this.gameEngine.mode === "deathmatch") return `Pilot ${playerId + 1} is down`;
-    const left = ships === 0 ? "no ships left" : ships === 1 ? "last ship incoming" : `${ships} ships left`;
-    return this.gameEngine.playerCount === 1 ? `Ship lost · ${left}` : `Pilot ${playerId + 1} ship lost · ${left}`;
   }
 
   retrySector() {
@@ -187,12 +144,12 @@ export class KoulesGame {
     $("controls-info").innerHTML = CONTROL_HINTS[this.gameEngine.controlMode];
   }
 
-  startGame(playerCount) {
+  startGame() {
     this.story.cancel();
     clearTimeout(this.notificationTimer);
     $("notification").classList.add("hidden");
     this.audioManager.audioContext?.resume().catch(() => {});
-    this.gameEngine.startGame({ playerCount, difficulty: $("difficulty").value, mode: $("game-mode").value });
+    this.gameEngine.startGame({ difficulty: $("difficulty").value });
     this.beginSector();
   }
 
@@ -206,9 +163,7 @@ export class KoulesGame {
   }
 
   beginSector() {
-    // Deathmatch has no transmissions; the original just said GET READY.
-    const briefing = this.gameEngine.mode === "deathmatch" ? null :
-      getSectorStory(this.gameEngine.level, this.gameEngine.playerCount);
+    const briefing = getSectorStory(this.gameEngine.level);
     if (briefing && $("show-stories").checked) {
       this.story.show(briefing, () => this.enterFlight());
     } else this.enterFlight();
@@ -252,16 +207,9 @@ export class KoulesGame {
 
   updateScore(data) {
     this.updatePressure(data);
-    const deathmatch = data.mode === "deathmatch";
-    // Deathmatch pilots keep their own scores, shown in their colors.
-    if (deathmatch && data.scores.length > 1) $("score").innerHTML = this.formatScores(data.scores);
-    else $("score").textContent = this.formatScore(deathmatch ? data.scores[0] : data.score, 6);
-    $("score").classList.toggle("scores", deathmatch);
-    $("level-label").textContent = deathmatch ? "ROUND" : "SECTOR";
+    $("score").textContent = String(data.score).padStart(6, "0");
     $("level").textContent = String(data.level).padStart(2, "0");
-    // Solo shows one count; a crew sees each pilot's ships in their color.
-    $("ships").innerHTML = data.ships.length === 1 ? String(data.ships[0]) :
-      data.ships.map((ships, playerId) => `<span class="pilot-${playerId + 1}">${ships}</span>`).join("");
+    $("ships").textContent = data.ships;
     $("balls-left").textContent = data.remainingBalls;
   }
 
@@ -272,7 +220,7 @@ export class KoulesGame {
   }
 
   updateStatus() {
-    const states = { menu: "AWAITING PILOT", running: "FLIGHT IN PROGRESS", paused: "FLIGHT PAUSED", interlude: "INCOMING TRANSMISSION", sectorLost: "SECTOR LOST", levelComplete: "SECTOR CLEARED", missionComplete: "MISSION COMPLETE", roundOver: "ROUND OVER" };
+    const states = { menu: "AWAITING PILOT", running: "FLIGHT IN PROGRESS", paused: "FLIGHT PAUSED", interlude: "INCOMING TRANSMISSION", sectorLost: "SECTOR LOST", levelComplete: "SECTOR CLEARED", missionComplete: "MISSION COMPLETE" };
     $("game-status").textContent = states[this.gameEngine.gameState];
   }
 

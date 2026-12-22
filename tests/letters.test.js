@@ -12,7 +12,7 @@ function arena() {
   const sounds = [];
   const random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; };
   const audio = { playSound(name) { sounds.push(name); } };
-  const engine = new GameEngine({ resetKeys() {}, getPlayerControls() { return {}; } }, audio, random);
+  const engine = new GameEngine({ resetKeys() {}, getControls() { return {}; } }, audio, random);
   return { engine, sounds };
 }
 
@@ -94,7 +94,7 @@ test("touching a letter collects it once: A adds 0.13 acceleration, M adds 0.8 m
     const effects = [];
     engine.on("upgradeCollected", (data) => collected.push(data));
     engine.on("effect", (data) => effects.push(data));
-    const ship = engine.createGameObject({ type: "rocket", playerId: 0, x: 100, y: 100, rotation: Math.PI / 2 });
+    const ship = engine.createGameObject({ type: "rocket", x: 100, y: 100, rotation: Math.PI / 2 });
     const ball = engine.createGameObject({ type: "ball_small", upgrade, x: 100 + 20 * WORLD_SCALE, y: 100 });
     engine.random = noRoll;
     engine.checkCollisions();
@@ -106,7 +106,7 @@ test("touching a letter collects it once: A adds 0.13 acceleration, M adds 0.8 m
     assert.equal(ball.mass, 3);
     // The collection bump uses the pilot's new mass, as in the source.
     close(ball.vx, ship.mass / 3 * ORIGINAL_BUMP_SPEED);
-    assert.deepEqual(collected, [{ playerId: 0, upgrade, mass: ship.mass, acceleration: ship.acceleration, thief: false }]);
+    assert.deepEqual(collected, [{ upgrade, mass: ship.mass, acceleration: ship.acceleration, thief: false }]);
     assert.deepEqual(effects.map(({ color }) => color), [LETTER_COLORS[upgrade]]);
     assert.deepEqual(sounds.filter((name) => name === "powerUp"), ["powerUp"]);
     touch(engine, ship, ball);
@@ -119,7 +119,7 @@ test("touching a letter collects it once: A adds 0.13 acceleration, M adds 0.8 m
 
 test("side gaps beside the hull do not collect a letter", () => {
   const { engine } = arena();
-  const ship = engine.createGameObject({ type: "rocket", playerId: 0, x: 400, y: 360, rotation: 0 });
+  const ship = engine.createGameObject({ type: "rocket", x: 400, y: 360, rotation: 0 });
   const ball = engine.createGameObject({ type: "ball_small", upgrade: "M", x: 400 + 20 * WORLD_SCALE, y: 360 });
   engine.checkCollisions();
   assert.equal(ball.upgrade, "M");
@@ -129,7 +129,7 @@ test("side gaps beside the hull do not collect a letter", () => {
 
 test("a collected Koule is ordinary again and its next wall knockout can drop another letter", () => {
   const { engine } = arena();
-  const ship = engine.createGameObject({ type: "rocket", playerId: 0, x: 100, y: 100 });
+  const ship = engine.createGameObject({ type: "rocket", x: 100, y: 100 });
   const ball = engine.createGameObject({ type: "ball_small", upgrade: "A", x: 120, y: 100 });
   touch(engine, ship, ball);
   assert.equal(ball.upgrade, null);
@@ -149,7 +149,7 @@ test("uncollected letters are destroyed at walls and in holes without dropping r
   for (const cause of ["wall", "hole"]) {
     const { engine } = arena();
     engine.random = noRoll;
-    const ship = engine.createGameObject({ type: "rocket", playerId: 0, x: 100, y: 100 });
+    const ship = engine.createGameObject({ type: "rocket", x: 100, y: 100 });
     const ball = engine.createGameObject({ type: "ball_small", upgrade: "M", x: 400, y: 350 });
     engine.destroyObject(ball, cause);
     assert.equal(ball.live, false);
@@ -162,7 +162,7 @@ test("uncollected letters are destroyed at walls and in holes without dropping r
 test("ball-to-ball and ship contacts never roll for letters", () => {
   const { engine } = arena();
   engine.random = noRoll;
-  const ship = engine.createGameObject({ type: "rocket", playerId: 0, x: 100, y: 100 });
+  const ship = engine.createGameObject({ type: "rocket", x: 100, y: 100 });
   const a = engine.createGameObject({ type: "ball_small", x: 300, y: 230 });
   const b = engine.createGameObject({ type: "ball_large", x: 320, y: 230 });
   const c = engine.createGameObject({ type: "ball_small", x: 120, y: 100 });
@@ -171,18 +171,10 @@ test("ball-to-ball and ship contacts never roll for letters", () => {
   assert.equal(ship.mass, 4);
 });
 
-test("in co-op, a letter goes to whichever pilot touches it", () => {
-  const { engine } = arena();
-  const pilots = [0, 1].map((playerId) => engine.createGameObject({ type: "rocket", playerId, x: 100 + playerId * 300, y: 100 }));
-  const ball = engine.createGameObject({ type: "ball_small", upgrade: "M" });
-  touch(engine, pilots[1], ball);
-  assert.deepEqual(pilots.map((ship) => ship.mass), [4, 4.8]);
-});
-
 test("letters count toward clearing the sector", () => {
   const { engine } = arena();
   engine.gameState = "running";
-  engine.createGameObject({ type: "rocket", playerId: 0, x: 100, y: 100 });
+  engine.createGameObject({ type: "rocket", x: 100, y: 100 });
   const ball = engine.createGameObject({ type: "ball_small", x: 400, y: 350 });
   engine.random = () => 0;
   engine.destroyObject(ball, "wall");
@@ -197,18 +189,18 @@ test("letters count toward clearing the sector", () => {
 
 test("upgrades stack within a sector and reset on the next sector, a restart, and a replacement ship", () => {
   const { engine } = arena();
-  engine.startGame({ playerCount: 2 });
+  engine.startGame();
   const collectAll = () => {
-    const [ship] = engine.rockets;
+    const ship = engine.ship;
     for (const upgrade of ["M", "M", "A"]) touch(engine, ship, engine.createGameObject({ type: "ball_small", upgrade }));
     close(ship.mass, ship.baseMass + 1.6);
     close(ship.acceleration, 1.33);
   };
-  const assertBase = () => engine.rockets.forEach((ship) => {
-    close(ship.mass, getStartingShipMass(engine.level));
-    assert.equal(ship.baseMass, getStartingShipMass(engine.level));
-    assert.equal(ship.acceleration, 1.2);
-  });
+  const assertBase = () => {
+    close(engine.ship.mass, getStartingShipMass(engine.level));
+    assert.equal(engine.ship.baseMass, getStartingShipMass(engine.level));
+    assert.equal(engine.ship.acceleration, 1.2);
+  };
   collectAll();
   engine.restartLevel();
   assertBase();
@@ -220,9 +212,9 @@ test("upgrades stack within a sector and reset on the next sector, a restart, an
   assert.equal(engine.level, 2);
   assertBase();
   collectAll();
-  engine.destroyObject(engine.rockets[0], "wall");
+  engine.destroyObject(engine.ship, "wall");
   engine.updateReinforcements(SPAWN_WARNING_SECONDS);
-  assert.equal(engine.rockets[0].live, true);
-  assert.deepEqual(engine.ships, [4, 5]);
+  assert.equal(engine.ship.live, true);
+  assert.equal(engine.ships, 4);
   assertBase();
 });

@@ -1,19 +1,15 @@
 /** Fixed-timestep arena simulation, independent of the renderer. */
-import {
-  getSectorPlan, getDeathmatchPlan, getStartingShipMass, rollLetter, rollDeathmatchLetter,
-  SPAWN_WARNING_SECONDS, MAX_LIVE_OBJECTS, FINAL_SECTOR,
-} from "./progression.js";
+import { getSectorPlan, getStartingShipMass, rollLetter, SPAWN_WARNING_SECONDS, MAX_LIVE_OBJECTS, FINAL_SECTOR } from "./progression.js";
 import { getContact, touchesWall, SHIP_BOUNDING_RADIUS } from "./collisions.js";
 import { selectKouleTarget, getKouleSteering } from "./steering.js";
 import { WORLD, WORLD_SCALE } from "./world.js";
 export { WORLD };
 export const PHYSICS_STEP = 1 / 120;
-export const PLAYER_COLORS = [0x54c7ff, 0xff6b7c, 0x89e6a4, 0xffcf70, 0xc49bff];
+export const SHIP_COLOR = 0x54c7ff;
 // A and M upgrade the ship; T (thief) strips it; G (goodie) pays a random
 // bonus; S (thief toolkit) arms the ship to steal once.
 export const LETTER_COLORS = { A: 0x62ed96, M: 0x54b6ff, T: 0xff5a68, G: 0xffd65a, S: 0xc58cff };
 export const CONTROL_MODES = ["direct", "rotate"];
-export const GAME_MODES = ["cooperative", "deathmatch"];
 
 // The five settings of gameplan.c's init_objects(), hardest first. Ships differ
 // in thrust and mass; drag and bump strength (GUMM) apply to everything. Ball
@@ -52,14 +48,14 @@ function physicsFor({ drag, gumm }) {
   };
 }
 
-// Letter balls follow the original cooperative create_letter() (see rollLetter).
+// Letter balls follow the original create_letter() (see rollLetter).
 const MASS_BONUS = 0.8;
 const ACCELERATION_BONUS = 0.13;
 const LETTERS = ["A", "M", "T", "G", "S"];
 const LETTER_POINTS = { A: 10, M: 10, T: -30, G: 30, S: 30 };
-// Magnetic holes pull every unshielded ship toward them: magnetPull / distance
-// pixels a tick per tick (200 cooperative, 50 deathmatch), at most 80% of a
-// ball's thrust (update_forces()).
+// Magnetic holes pull an unshielded ship toward them: 200 / distance pixels a
+// tick per tick, at most 80% of a ball's thrust (update_forces()).
+const MAGNET_PULL = 200;
 const MAGNET_MAX_PULL = 0.8;
 // A spit tether is a spring with a rest length of 64 pixels: 1/8 pixel a tick
 // per tick for each pixel stretched, three times as stiff when compressed.
@@ -67,19 +63,12 @@ const SPIT_LENGTH = 64;
 const SPIT_STIFFNESS = 1 / 8;
 // Lunatic bumps use fixed masses: the ship's base mass against the lunatic's.
 const LUNATIC_MASS = 3.14;
-// Deathmatch pays every surviving pilot when a ship goes down, and the last
-// pilot flying a bonus (rocket_destroyed()). A lone pilot gains or loses 100
-// when the round ends.
-const SURVIVOR_POINTS = 100;
-const LAST_PILOT_POINTS = 50;
-const SOLO_ROUND_POINTS = 100;
-// Points for knocking each enemy out in cooperative play, doubled in a hole.
-// The original paid only bump and letter points; this edition also pays for
-// each kill.
+// Points for knocking each enemy out, doubled in a hole. The original paid
+// only bump and letter points; this edition also pays for each kill.
 const KILL_POINTS = { ball_small: 5, ball_large: 10, lunatic: 10, inspector: 20, apple: 500 };
-// Cooperative lives follow gameplan.c: each pilot gets five ships per sector and
-// flies them individually. Ships left over pay 20 points each when the sector
-// is cleared; losing every ship costs each pilot 100 points and the sector restarts.
+// Lives follow gameplan.c: the pilot gets five ships per sector. Ships left
+// over pay 20 points each when the sector is cleared; losing every ship costs
+// 100 points and the sector restarts.
 export const SHIPS_PER_SECTOR = 5;
 const SHIP_BONUS = 20;
 const SECTOR_LOSS_PENALTY = 100;
@@ -88,10 +77,9 @@ const SECTOR_CLEAR_BONUS = 100;
 // shield runs out: 100 ticks at sector start and 200 after a replacement arrives.
 export const START_SHIELD_SECONDS = 100 / 25;
 export const ARRIVAL_SHIELD_SECONDS = 200 / 25;
-// Cooperative Koules pays a point for every tick a ship touches something.
+// Koules pays a point for every tick the ship touches something.
 const BUMP_POINTS = 1;
 const SHIP_START_CLEARANCE = 150;
-const CREW_START_SPACING = 130;
 // koules.h radii (ROCKET 14, BALL 8, BBALL 16, HOLE and EHOLE 12, INSPECTOR 14,
 // LUNATIC 5, APPLE 32), scaled with the arena so objects fill it as densely as
 // they filled the original.
@@ -119,8 +107,8 @@ const TYPES = {
 export const HOLE_TYPES = new Set(["hole", "magnet"]);
 // Everything that must leave before a sector is clear.
 export const ENEMY_TYPES = new Set(["ball_small", "ball_large", "lunatic", "inspector", "apple"]);
-// Koules and lunatics chase the nearest ship; inspectors and the Applepolisher
-// drift only where they are bumped.
+// Koules and lunatics chase the ship; inspectors and the Applepolisher drift
+// only where they are bumped.
 const CHASER_TYPES = new Set(["ball_small", "ball_large", "lunatic"]);
 // Whatever destroy() can turn into a letter ball instead of exploding.
 const LETTER_CARRIERS = new Set(["ball_small", "ball_large", "lunatic", "inspector", "magnet"]);
@@ -141,18 +129,15 @@ export class GameEngine {
     this.random = random;
     this.listeners = new Map();
     this.objects = [];
-    this.rockets = [];
+    // The current ship, kept after it is wrecked until a replacement lands.
+    this.ship = null;
     this.gameState = "menu";
-    this.mode = "cooperative";
-    this.scores = [0];
-    this.secondPart = false;
     this.setDifficulty("medium");
     this.applyDifficulty();
     this.controlMode = "direct";
     this.level = 1;
     this.score = 0;
-    this.playerCount = 1;
-    this.ships = [SHIPS_PER_SECTOR];
+    this.ships = SHIPS_PER_SECTOR;
     this.accumulator = 0;
     this.nextObjectId = 0;
     this.nextSpawnId = 0;
@@ -163,7 +148,7 @@ export class GameEngine {
     this.bumpClock = 0;
     this.bumpContacts = new Set();
     this.pressureKey = null;
-    this.sectorPlan = getSectorPlan(this.level, this.playerCount);
+    this.sectorPlan = getSectorPlan(this.level);
   }
 
   on(name, listener) {
@@ -200,13 +185,10 @@ export class GameEngine {
     this.physics = physicsFor(this.tuning);
   }
 
-  startGame({ playerCount = 1, difficulty = this.difficulty, mode = this.mode } = {}) {
+  startGame({ difficulty = this.difficulty } = {}) {
     this.setDifficulty(difficulty);
-    this.mode = GAME_MODES.includes(mode) ? mode : "cooperative";
-    this.playerCount = Math.max(1, Math.min(5, Math.trunc(playerCount) || 1));
     this.level = 1;
     this.score = 0;
-    this.scores = Array(this.playerCount).fill(0);
     this.initLevel();
     this.gameState = "running";
     this.playSound("gameStart");
@@ -215,7 +197,7 @@ export class GameEngine {
 
   clearGame() {
     this.objects = [];
-    this.rockets = [];
+    this.ship = null;
     this.pendingSpawns = [];
     this.sectorElapsed = 0;
     this.sectorTicks = 0;
@@ -223,10 +205,7 @@ export class GameEngine {
     this.bumpClock = 0;
     this.bumpContacts.clear();
     this.pressureKey = null;
-    this.secondPart = false;
-    // In deathmatch, the level counts rounds and does not change the plan.
-    this.sectorPlan = this.mode === "deathmatch" ? getDeathmatchPlan(this.playerCount) :
-      getSectorPlan(this.level, this.playerCount);
+    this.sectorPlan = getSectorPlan(this.level);
     this.applyDifficulty();
     this.accumulator = 0;
     this.inputManager.resetKeys();
@@ -235,12 +214,9 @@ export class GameEngine {
 
   initLevel() {
     this.clearGame();
-    const { deathmatch, solo } = this.sectorPlan;
-    // Deathmatch pilots get one ship a round.
-    this.ships = Array(this.playerCount).fill(deathmatch ? 1 : SHIPS_PER_SECTOR);
-    if (this.sectorPlan.finale) this.placeFinaleCrew();
-    else if (deathmatch && !solo) this.placeRivals();
-    else this.placeCrew();
+    this.ships = SHIPS_PER_SECTOR;
+    if (this.sectorPlan.finale) this.placeFinaleShip();
+    else this.placeShip();
     const initialTypes = [
       ...Array(this.sectorPlan.initialHeavy).fill("ball_large"),
       ...Array(this.sectorPlan.initialSmall).fill("ball_small"),
@@ -252,85 +228,47 @@ export class GameEngine {
       );
       this.createGameObject({ type, ...position });
     }
-    if (deathmatch && solo) {
-      // The lone pilot's opponent starts tied to the ship.
-      const position = this.findPosition(65, (point) => this.objects.every((obj) => this.distance(point, obj) >
-        OBJECT_RADII.lunatic + SHIP_BOUNDING_RADIUS + SHIP_START_CLEARANCE));
-      this.createGameObject({ type: "lunatic", ...position, tether: this.rockets[0].id });
-    }
-    for (const type of this.sectorPlan.openingArrivals ?? []) this.queueReinforcement(type);
     this.notify();
   }
 
-  placeRivals() {
-    // Rivals start spread around the arena center, facing along the circle.
-    const start = this.random() * Math.PI * 2;
-    for (let playerId = 0; playerId < this.playerCount; playerId++) {
-      const angle = start + playerId * Math.PI * 2 / this.playerCount;
-      const position = {
-        x: WORLD.width / 2 + Math.sin(angle) * WORLD.height / 3,
-        y: WORLD.height / 2 - Math.cos(angle) * WORLD.height / 3,
-      };
-      this.createRocket(position, playerId, angle + Math.PI / 2, START_SHIELD_SECONDS);
-    }
-  }
-
-  placeFinaleCrew() {
-    // The Applepolisher sits in the middle; ships start a third of the arena's
-    // height away, evenly spread around it and facing along the circle.
+  placeFinaleShip() {
+    // The Applepolisher sits in the middle; the ship starts a third of the
+    // arena's height away, facing along the circle around it.
     this.createGameObject({ type: "apple", x: WORLD.width / 2, y: WORLD.height / 2 });
-    const start = this.random() * Math.PI * 2;
-    for (let playerId = 0; playerId < this.playerCount; playerId++) {
-      const angle = start + playerId * Math.PI * 2 / this.playerCount;
-      const position = {
-        x: WORLD.width / 2 + Math.sin(angle) * WORLD.height / 3,
-        y: WORLD.height / 2 - Math.cos(angle) * WORLD.height / 3,
-      };
-      this.createRocket(position, playerId, angle + Math.PI / 2, START_SHIELD_SECONDS);
-    }
+    const angle = this.random() * Math.PI * 2;
+    const position = {
+      x: WORLD.width / 2 + Math.sin(angle) * WORLD.height / 3,
+      y: WORLD.height / 2 - Math.cos(angle) * WORLD.height / 3,
+    };
+    this.createShip(position, angle + Math.PI / 2, START_SHIELD_SECONDS);
   }
 
-  placeCrew() {
-    // Keep the crew together so enemy placement always has ample space outside
-    // their reserved maneuvering area, even with a full late-sector crowd.
-    const formationRadius = this.playerCount === 1 ? 0 : CREW_START_SPACING / (2 * Math.sin(Math.PI / this.playerCount));
-    const margin = SHIP_START_CLEARANCE + SHIP_BOUNDING_RADIUS + formationRadius;
-    const center = {
+  placeShip() {
+    // Leave the ship room to maneuver, facing the arena center, so enemy
+    // placement keeps its distance even with a full late-sector crowd.
+    const margin = SHIP_START_CLEARANCE + SHIP_BOUNDING_RADIUS;
+    const position = {
       x: margin + this.random() * (WORLD.width - margin * 2),
       y: margin + this.random() * (WORLD.height - margin * 2),
     };
-    const angle = this.random() * Math.PI * 2;
-    const positions = Array.from({ length: this.playerCount }, (_, playerId) => ({
-      x: center.x + Math.cos(angle + playerId * Math.PI * 2 / this.playerCount) * formationRadius,
-      y: center.y + Math.sin(angle + playerId * Math.PI * 2 / this.playerCount) * formationRadius,
-    }));
-    positions.forEach((position, playerId) => {
-      this.createRocket(position, playerId, this.playerCount === 1 ?
-        Math.atan2(WORLD.width / 2 - position.x, position.y - WORLD.height / 2) :
-        Math.atan2(position.x - center.x, center.y - position.y), START_SHIELD_SECONDS);
-    });
+    this.createShip(position, Math.atan2(WORLD.width / 2 - position.x, position.y - WORLD.height / 2), START_SHIELD_SECONDS);
   }
 
-  createRocket(position, playerId, rotation, shield = 0) {
+  createShip(position, rotation, shield = 0) {
     // Every ship starts a sector, restart, or replacement with base stats,
     // as in the original: letter upgrades last only for the current sector.
-    // Deathmatch ships get no early-sector mass assistance.
-    const startingMass = this.mode === "deathmatch" ? this.tuning.rocketMass :
-      getStartingShipMass(this.level, this.tuning.rocketMass);
-    const ship = this.createGameObject({
-      type: "rocket", ...position, playerId, rotation, mass: startingMass, baseMass: startingMass, shield,
+    const startingMass = getStartingShipMass(this.level, this.tuning.rocketMass);
+    return this.createGameObject({
+      type: "rocket", ...position, rotation, mass: startingMass, baseMass: startingMass, shield,
       acceleration: this.tuning.rocketSpeed,
     });
-    // Keep pilots in order so rockets[n] stays pilot n after replacements.
-    this.rockets.sort((a, b) => a.playerId - b.playerId);
-    return ship;
   }
 
   setControlMode(mode) {
     this.controlMode = CONTROL_MODES.includes(mode) ? mode : "direct";
   }
 
-  queueShipArrival(playerId) {
+  queueShipArrival() {
     // Like the source's creator_rocket(), a replacement materializes after the
     // same two-second warning as reinforcements, while the arena keeps moving.
     let position;
@@ -338,26 +276,22 @@ export class GameEngine {
     // Relax the buffer when needed, without moving enemies or arrival rings.
     for (const padding of [SHIP_START_CLEARANCE, 100, 50, 24, 0]) {
       position = this.tryFindPosition(SHIP_BOUNDING_RADIUS + padding, (point) =>
-        this.objects.every((obj) => !obj.live || this.distance(point, obj) > SHIP_BOUNDING_RADIUS +
-          (obj.type === "rocket" ? SHIP_BOUNDING_RADIUS + Math.min(padding, CREW_START_SPACING - 2 * SHIP_BOUNDING_RADIUS) :
-            obj.radius + padding)) &&
-        this.pendingSpawns.every((spawn) => this.distance(point, spawn) > SHIP_BOUNDING_RADIUS + spawnRadius(spawn) +
-          (spawn.type === "rocket" ? Math.min(padding, CREW_START_SPACING - 2 * SHIP_BOUNDING_RADIUS) : padding)),
+        this.objects.every((obj) => !obj.live || this.distance(point, obj) > SHIP_BOUNDING_RADIUS + obj.radius + padding) &&
+        this.pendingSpawns.every((spawn) => this.distance(point, spawn) > SHIP_BOUNDING_RADIUS + spawnRadius(spawn) + padding),
       );
       if (position) break;
     }
     if (!position) throw new Error("Unable to find a safe ship arrival position.");
-    const spawn = { id: this.nextSpawnId++, type: "rocket", playerId, ...position, remaining: SPAWN_WARNING_SECONDS };
+    const spawn = { id: this.nextSpawnId++, type: "rocket", ...position, remaining: SPAWN_WARNING_SECONDS };
     this.pendingSpawns.push(spawn);
     return spawn;
   }
 
-  landShip({ x, y, playerId }) {
-    // Swap out the pilot's wrecked ship; its replacement starts at rest.
-    this.objects = this.objects.filter((obj) => obj.type !== "rocket" || obj.playerId !== playerId);
-    this.rockets = this.rockets.filter((obj) => obj.playerId !== playerId);
+  landShip({ x, y }) {
+    // Swap out the wreck; its replacement starts at rest.
+    this.objects = this.objects.filter((obj) => obj.type !== "rocket");
     const rotation = Math.atan2(WORLD.width / 2 - x, y - WORLD.height / 2);
-    const ship = this.createRocket({ x, y }, playerId, rotation, ARRIVAL_SHIELD_SECONDS);
+    const ship = this.createShip({ x, y }, rotation, ARRIVAL_SHIELD_SECONDS);
     // Face the longest clear route, preferring the arena center on ties.
     let bestDistance = -1;
     for (let direction = 0; direction < 16; direction++) {
@@ -372,7 +306,7 @@ export class GameEngine {
       }
       if (distance > bestDistance) { bestDistance = distance; ship.rotation = heading; }
     }
-    this.emit("shipArrived", { playerId, ships: this.ships[playerId] });
+    this.emit("shipArrived", { ships: this.ships });
     return ship;
   }
 
@@ -408,7 +342,7 @@ export class GameEngine {
     const obj = {
       id: this.nextObjectId++, type, ...TYPES[type], mass,
       x: 0, y: 0, vx: 0, vy: 0, fx: 0, fy: 0,
-      rotation: 0, playerId: -1, live: true, thrusting: false, reverseHeld: false, shield: 0,
+      rotation: 0, live: true, thrusting: false, reverseHeld: false, shield: 0,
       acceleration: BASE_ACCELERATION,
       // Letter balls are physically ordinary Koules carrying a pickup.
       upgrade: type.startsWith("ball_") && LETTERS.includes(upgrade) ? upgrade : null,
@@ -420,7 +354,7 @@ export class GameEngine {
       ...config,
     };
     this.objects.push(obj);
-    if (type === "rocket") this.rockets.push(obj);
+    if (type === "rocket") this.ship = obj;
     return obj;
   }
 
@@ -487,7 +421,7 @@ export class GameEngine {
       // A replacement ship always lands: no hole can arrive on its ring, and its
       // shield keeps it in place while it bumps away any ball that drifted in.
       if (spawn.type === "rocket") this.landShip(spawn);
-      // A pilot or ball may have entered the warning ring. Cancel that arrival
+      // The ship or a ball may have entered the warning ring. Cancel that arrival
       // instead of materializing an enemy on top of an existing object.
       else if (this.canSpawnAt(spawn, spawn.type, 4)) this.createGameObject({ type: spawn.type, x: spawn.x, y: spawn.y });
       changed = true;
@@ -525,51 +459,48 @@ export class GameEngine {
 
   processInput(seconds) {
     this.objects.forEach((obj) => { obj.fx = 0; obj.fy = 0; });
-    for (let playerId = 0; playerId < this.playerCount; playerId++) {
-      // Drop flips pressed while a pilot waits for a ship, so none fire on arrival.
-      if (!this.rockets.some((rocket) => rocket.live && rocket.playerId === playerId)) {
-        this.inputManager.consumeReversePresses?.(playerId);
-      }
+    const ship = this.ship;
+    // Drop flips pressed while waiting for a ship, so none fire on arrival.
+    if (!ship?.live) {
+      this.inputManager.consumeReversePresses?.();
+      return;
     }
-    this.rockets.forEach((rocket) => {
-      if (!rocket.live) return;
-      const controls = this.inputManager.getPlayerControls(rocket.playerId);
-      // Always drain queued flips so a press made while steering directly
-      // cannot fire later after switching to rotate mode.
-      const reversePresses = this.inputManager.consumeReversePresses?.(rocket.playerId)
-        ?? (controls.down && !rocket.reverseHeld ? 1 : 0);
-      rocket.reverseHeld = Boolean(controls.down);
-      let forward;
-      if (this.controlMode === "rotate") {
-        rocket.rotation += ((controls.right ? 1 : 0) - (controls.left ? 1 : 0)) * TURN_SPEED * seconds;
-        // Reverse once per press, then keep thrusting along the new heading.
-        rocket.rotation += reversePresses * Math.PI;
-        forward = controls.up || controls.down ? 1 : 0;
-      } else {
-        // The original's default keyboard mode: the held keys pick one of eight
-        // headings, which the ship takes at once while it thrusts. Opposing
-        // keys cancel; with nothing held, the ship keeps its last heading.
-        const dx = (controls.right ? 1 : 0) - (controls.left ? 1 : 0);
-        const dy = (controls.down ? 1 : 0) - (controls.up ? 1 : 0);
-        forward = dx || dy ? 1 : 0;
-        if (forward) rocket.rotation = Math.atan2(dx, -dy);
-      }
-      rocket.rotation = (rocket.rotation % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
-      const thrust = this.physics.thrust * rocket.acceleration / BASE_ACCELERATION * rocket.mass;
-      const sin = Math.sin(rocket.rotation);
-      const cos = Math.cos(rocket.rotation);
-      rocket.fx = sin * forward * thrust;
-      rocket.fy = -cos * forward * thrust;
-      rocket.thrusting = forward !== 0;
-      // Thrust drops the shield at once, as accel() cleared the source's timer.
-      rocket.shield = rocket.thrusting ? 0 : Math.max(0, rocket.shield - seconds);
-      if (controls.brake) {
-        rocket.vx *= Math.pow(0.95, seconds * 60);
-        rocket.vy *= Math.pow(0.95, seconds * 60);
-        rocket.fx -= rocket.vx * 6;
-        rocket.fy -= rocket.vy * 6;
-      }
-    });
+    const controls = this.inputManager.getControls();
+    // Always drain queued flips so a press made while steering directly
+    // cannot fire later after switching to rotate mode.
+    const reversePresses = this.inputManager.consumeReversePresses?.()
+      ?? (controls.down && !ship.reverseHeld ? 1 : 0);
+    ship.reverseHeld = Boolean(controls.down);
+    let forward;
+    if (this.controlMode === "rotate") {
+      ship.rotation += ((controls.right ? 1 : 0) - (controls.left ? 1 : 0)) * TURN_SPEED * seconds;
+      // Reverse once per press, then keep thrusting along the new heading.
+      ship.rotation += reversePresses * Math.PI;
+      forward = controls.up || controls.down ? 1 : 0;
+    } else {
+      // The original's default keyboard mode: the held keys pick one of eight
+      // headings, which the ship takes at once while it thrusts. Opposing
+      // keys cancel; with nothing held, the ship keeps its last heading.
+      const dx = (controls.right ? 1 : 0) - (controls.left ? 1 : 0);
+      const dy = (controls.down ? 1 : 0) - (controls.up ? 1 : 0);
+      forward = dx || dy ? 1 : 0;
+      if (forward) ship.rotation = Math.atan2(dx, -dy);
+    }
+    ship.rotation = (ship.rotation % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+    const thrust = this.physics.thrust * ship.acceleration / BASE_ACCELERATION * ship.mass;
+    const sin = Math.sin(ship.rotation);
+    const cos = Math.cos(ship.rotation);
+    ship.fx = sin * forward * thrust;
+    ship.fy = -cos * forward * thrust;
+    ship.thrusting = forward !== 0;
+    // Thrust drops the shield at once, as accel() cleared the source's timer.
+    ship.shield = ship.thrusting ? 0 : Math.max(0, ship.shield - seconds);
+    if (controls.brake) {
+      ship.vx *= Math.pow(0.95, seconds * 60);
+      ship.vy *= Math.pow(0.95, seconds * 60);
+      ship.fx -= ship.vx * 6;
+      ship.fy -= ship.vy * 6;
+    }
   }
 
   // A force giving this many original pixels a tick per tick of acceleration.
@@ -592,19 +523,17 @@ export class GameEngine {
   }
 
   pullMagnets(add) {
+    const ship = this.ship;
+    if (!ship?.live || ship.shield > 0) return;
     for (const magnet of this.objects) {
       if (!magnet.live || magnet.type !== "magnet") continue;
-      for (const ship of this.rockets) {
-        if (!ship.live || ship.shield > 0) continue;
-        const dx = magnet.x - ship.x;
-        const dy = magnet.y - ship.y;
-        const distance = Math.hypot(dx, dy);
-        if (distance === 0) continue;
-        const pull = Math.min(BASE_ACCELERATION * this.sectorPlan.magnetPull / (distance / WORLD_SCALE),
-          BASE_ACCELERATION * MAGNET_MAX_PULL);
-        const force = this.tickForce(pull, ship.mass);
-        add(ship, dx / distance * force, dy / distance * force);
-      }
+      const dx = magnet.x - ship.x;
+      const dy = magnet.y - ship.y;
+      const distance = Math.hypot(dx, dy);
+      if (distance === 0) continue;
+      const pull = Math.min(BASE_ACCELERATION * MAGNET_PULL / (distance / WORLD_SCALE), BASE_ACCELERATION * MAGNET_MAX_PULL);
+      const force = this.tickForce(pull, ship.mass);
+      add(ship, dx / distance * force, dy / distance * force);
     }
   }
 
@@ -613,15 +542,13 @@ export class GameEngine {
     // by each one's mass, so it hauls a light ship more than a heavy one.
     for (const ball of this.objects) {
       if (ball.tether === null) continue;
-      // In deathmatch, the "ball" can be another ship, or the solo lunatic.
-      const ship = this.rockets.find((rocket) => rocket.id === ball.tether);
-      if (!ball.live || !ship?.live) { ball.tether = null; continue; }
+      // A tether breaks with either end, including when a new ship replaces the old.
+      const ship = this.ship;
+      if (!ball.live || !ship?.live || ship.id !== ball.tether) { ball.tether = null; continue; }
       const dx = ship.x - ball.x;
       const dy = ship.y - ball.y;
       const distance = Math.hypot(dx, dy);
       if (distance === 0) continue;
-      // Deathmatch lines go slack until stretched to twice their length.
-      if (this.sectorPlan.deathmatch && distance / WORLD_SCALE < 2 * SPIT_LENGTH) continue;
       let stretch = distance / WORLD_SCALE - SPIT_LENGTH;
       if (stretch < 0) stretch *= 3;
       const force = this.tickForce(stretch * SPIT_STIFFNESS * BASE_ACCELERATION, 1);
@@ -639,7 +566,7 @@ export class GameEngine {
     this.objects.forEach((obj) => {
       if (!obj.live || isHole(obj)) return;
       if (CHASER_TYPES.has(obj.type)) {
-        const target = selectKouleTarget(obj, this.rockets) || { x: WORLD.width / 2, y: WORLD.height / 2 };
+        const target = selectKouleTarget(this.ship) || { x: WORLD.width / 2, y: WORLD.height / 2 };
         const steering = getKouleSteering(obj, target);
         const thrust = this.physics.thrust * obj.acceleration / BASE_ACCELERATION * obj.mass;
         obj.fx = steering.x * thrust;
@@ -696,17 +623,10 @@ export class GameEngine {
     const ball = ship === a ? b : a;
     // Ship contacts pay a point, steal, and may spit once per original tick.
     const newTick = ship ? this.scoreBump(a, b) : false;
-    if (newTick) this.steal(a, b);
+    if (newTick) this.steal(ship, ball);
     if (ship && ball.upgrade) this.collectLetter(ship, ball);
     if (newTick && ball.type === "ball_small" && this.sectorPlan.spitOdds &&
       Math.floor(this.random() * this.sectorPlan.spitOdds) === 0) ball.tether = ship.id;
-    // Deathmatch ships can tie each other together at half that rate; the line
-    // runs from the later ship to the earlier one.
-    else if (newTick && ball.type === "rocket" && this.sectorPlan.deathmatch &&
-      Math.floor(this.random() * 2 * this.sectorPlan.spitOdds) === 0) {
-      const [first, second] = a.id < b.id ? [a, b] : [b, a];
-      second.tether = first.id;
-    }
     const { nx, ny, overlap } = contact;
     // A shielded ship holds its position: the other object takes the whole
     // separation, and the ship keeps no velocity from the bump. An inspector
@@ -758,38 +678,22 @@ export class GameEngine {
     // head the other way instead. Masses are fixed, so upgrades do not help.
     const ratio = this.tuning.rocketMass / LUNATIC_MASS;
     const kick = this.physics.kick;
-    const ahead = other.type === "rocket" || (lunatic.type !== "rocket" && other.id < lunatic.id) ? 1 : -1;
+    const ahead = other.type === "rocket" || other.id < lunatic.id ? 1 : -1;
     other.vx += normal.x * ahead * kick / ratio;
     other.vy += normal.y * ahead * kick / ratio;
     lunatic.vx += normal.x * ahead * kick * ratio;
     lunatic.vy += normal.y * ahead * kick * ratio;
   }
 
-  steal(a, b) {
-    // The thief toolkit's single theft, from colisions(). Two thieves swap
-    // masses. A thief takes a heavy ball's extra weight, or another ship's
-    // upgrades, leaving that ship below base acceleration.
-    const base = { mass: this.tuning.rocketMass, acceleration: this.tuning.rocketSpeed };
-    if (a.thief && b.thief) {
-      [a.mass, b.mass] = [b.mass, a.mass];
-      a.thief = b.thief = false;
-    } else {
-      const thief = a.thief ? a : b.thief ? b : null;
-      const victim = thief === a ? b : a;
-      if (!thief) return;
-      if (victim.type === "ball_large") {
-        thief.mass += victim.mass - TYPES.ball_small.mass;
-        victim.mass = TYPES.ball_small.mass;
-      } else if (victim.type === "rocket") {
-        thief.mass += victim.mass - base.mass;
-        thief.acceleration += victim.acceleration - base.acceleration;
-        victim.mass = base.mass;
-        victim.acceleration = base.acceleration - ACCELERATION_BONUS;
-      } else return;
-      thief.thief = false;
-    }
+  steal(ship, victim) {
+    // The thief toolkit's single theft, from colisions(): the ship takes a
+    // heavy ball's extra weight, leaving it as light as a small ball.
+    if (!ship.thief || victim.type !== "ball_large") return;
+    ship.mass += victim.mass - TYPES.ball_small.mass;
+    victim.mass = TYPES.ball_small.mass;
+    ship.thief = false;
     this.playSound("theft");
-    for (const ship of [a, b]) if (ship.type === "rocket") this.emitPilot(ship, "theft");
+    this.emitShip("theft");
   }
 
   scoreBump(a, b) {
@@ -798,7 +702,7 @@ export class GameEngine {
     const key = a.id < b.id ? `${a.id}:${b.id}` : `${b.id}:${a.id}`;
     if (this.bumpContacts.has(key)) return false;
     this.bumpContacts.add(key);
-    if (!this.sectorPlan.deathmatch) this.addScore(BUMP_POINTS);
+    this.addScore(BUMP_POINTS);
     return true;
   }
 
@@ -816,21 +720,18 @@ export class GameEngine {
       ship.mass += MASS_BONUS * Math.floor(this.random() * 10);
     } else ship.thief = true;
     ball.upgrade = null; // Back to an ordinary Koule, which can drop another letter later.
-    if (this.sectorPlan.deathmatch) this.addPilotScore(ship.playerId, LETTER_POINTS[upgrade]);
-    else this.addScore(LETTER_POINTS[upgrade]);
+    this.addScore(LETTER_POINTS[upgrade]);
     this.playSound(upgrade === "T" ? "theft" : "powerUp");
     this.emit("effect", { kind: "spark", x: ball.x, y: ball.y, color: LETTER_COLORS[upgrade] });
-    this.emitPilot(ship, "upgradeCollected", { upgrade });
+    this.emitShip("upgradeCollected", { upgrade });
   }
 
-  emitPilot(ship, name, data = {}) {
-    this.emit(name, {
-      playerId: ship.playerId, mass: ship.mass, acceleration: ship.acceleration, thief: ship.thief, ...data,
-    });
+  emitShip(name, data = {}) {
+    const { mass, acceleration, thief } = this.ship;
+    this.emit(name, { mass, acceleration, thief, ...data });
   }
 
   rollLetter() {
-    if (this.sectorPlan.deathmatch) return rollDeathmatchLetter(this.random);
     return rollLetter(this.level, this.random, this.sectorTicks > this.sectorPlan.graceTicks);
   }
 
@@ -857,9 +758,9 @@ export class GameEngine {
 
   destroyObject(obj, cause) {
     if (!obj.live) return;
-    const points = this.sectorPlan.deathmatch ? 0 : (KILL_POINTS[obj.type] ?? 0) * (cause === "hole" ? 2 : 1);
+    const points = (KILL_POINTS[obj.type] ?? 0) * (cause === "hole" ? 2 : 1);
     const impact = { x: obj.x, y: obj.y, radius: obj.radius };
-    const color = obj.type === "rocket" ? PLAYER_COLORS[obj.playerId] :
+    const color = obj.type === "rocket" ? SHIP_COLOR :
       LETTER_COLORS[obj.upgrade] ?? EXPLOSION_COLORS[obj.type];
     // Koules, lunatics, inspectors, and collapsing magnetic holes may come back
     // as letters; a hole swallows them whole. Letter balls explode, except that
@@ -867,7 +768,7 @@ export class GameEngine {
     let letter = null;
     if (cause !== "hole") {
       if (LETTER_CARRIERS.has(obj.type) && !obj.upgrade) letter = this.rollLetter();
-      else if (obj.upgrade === "T" && (this.sectorPlan.deathmatch || this.level > 51)) letter = "G";
+      else if (obj.upgrade === "T" && this.level > 51) letter = "G";
     }
     const caughtThief = obj.upgrade === "T" && letter === "G";
     if (letter) this.makeLetterBall(obj, letter);
@@ -881,69 +782,19 @@ export class GameEngine {
       { kind: "spark", ...impact, color: LETTER_COLORS[letter] } :
       { kind: "explosion", ...impact, color });
     if (obj.type === "rocket") {
-      // Each pilot flies on alone: a wreck costs one of their ships, and any
-      // ship left arrives in a warning ring while the rest of the crew plays on.
-      const ships = this.ships[obj.playerId] = Math.max(0, this.ships[obj.playerId] - 1);
-      if (ships > 0) this.queueShipArrival(obj.playerId);
-      if (this.sectorPlan.deathmatch && !this.sectorPlan.solo) this.paySurvivors();
-      this.emit("shipLost", { playerId: obj.playerId, ships });
+      // A wreck costs a ship; any ship left arrives in a warning ring while the
+      // arena keeps moving.
+      this.ships = Math.max(0, this.ships - 1);
+      if (this.ships > 0) this.queueShipArrival();
+      this.emit("shipLost", { ships: this.ships });
     }
-    this.notify();
-  }
-
-  paySurvivors() {
-    const survivors = this.rockets.filter((rocket) => rocket.live);
-    for (const ship of survivors) this.addPilotScore(ship.playerId, SURVIVOR_POINTS);
-    if (survivors.length === 1) this.addPilotScore(survivors[0].playerId, LAST_PILOT_POINTS);
-  }
-
-  addPilotScore(playerId, points) {
-    // Unlike the crew score, deathmatch scores can go negative, as in the original.
-    this.scores[playerId] = (this.scores[playerId] ?? 0) + points;
-    this.notify();
-  }
-
-  checkRound() {
-    // A round ends when at most one ship is left, or for a lone pilot, when
-    // either the pilot or every lunatic is gone. The next round replays it.
-    if (!this.objects.some((obj) => obj.live && obj.type === "ball_small") &&
-      !this.pendingSpawns.some((spawn) => spawn.type === "ball_small")) this.secondPart = true;
-    const alive = this.rockets.filter((rocket) => rocket.live);
-    let result = null;
-    if (this.sectorPlan.solo) {
-      const lunatics = this.objects.some((obj) => obj.live && obj.type === "lunatic") ||
-        this.pendingSpawns.some((spawn) => spawn.type === "lunatic");
-      if (!alive.length || !lunatics) {
-        const points = (lunatics ? 0 : SOLO_ROUND_POINTS) - (alive.length ? 0 : SOLO_ROUND_POINTS);
-        this.addPilotScore(0, points);
-        result = { winner: alive.length && !lunatics ? 0 : null, points };
-      }
-    } else if (alive.length <= 1) result = { winner: alive[0]?.playerId ?? null };
-    if (!result) return;
-    this.gameState = "roundOver";
-    this.pendingSpawns = [];
-    this.playSound(result.winner === null ? "gameOver" : "levelComplete");
-    this.emit("roundOver", { ...this.snapshot(), ...result });
-    this.notify();
-  }
-
-  nextRound() {
-    if (this.gameState !== "roundOver") return;
-    this.level++;
-    this.initLevel();
-    this.gameState = "running";
     this.notify();
   }
 
   checkGameState() {
-    if (this.sectorPlan.deathmatch) {
-      this.checkRound();
-      return;
-    }
-    // A ship in a warning ring still counts: the crew lasts while anyone can fly.
-    const crewFlying = this.rockets.some((rocket) => rocket.live) ||
-      this.pendingSpawns.some((spawn) => spawn.type === "rocket");
-    if (!crewFlying) {
+    // A ship in a warning ring still counts.
+    const flying = this.ship?.live || this.pendingSpawns.some((spawn) => spawn.type === "rocket");
+    if (!flying) {
       this.gameState = "sectorLost";
       this.pendingSpawns = [];
       const penalty = this.chargeSectorLoss();
@@ -956,7 +807,7 @@ export class GameEngine {
       const final = this.sectorPlan.finale;
       this.gameState = final ? "missionComplete" : "levelComplete";
       this.pendingSpawns = [];
-      const shipsLeft = this.ships.reduce((sum, ships) => sum + ships, 0);
+      const shipsLeft = this.ships;
       const shipBonus = shipsLeft * SHIP_BONUS;
       this.addScore(SECTOR_CLEAR_BONUS + shipBonus);
       this.playSound("levelComplete");
@@ -966,15 +817,14 @@ export class GameEngine {
   }
 
   chargeSectorLoss() {
-    // The source takes 100 points from every pilot. A crew shares one score,
-    // which never drops below zero.
-    const penalty = Math.min(this.score, SECTOR_LOSS_PENALTY * this.playerCount);
+    // The source takes 100 points; this edition's score never drops below zero.
+    const penalty = Math.min(this.score, SECTOR_LOSS_PENALTY);
     this.score -= penalty;
     return penalty;
   }
 
   addScore(points) {
-    // A thief letter can cost points, but the crew's score never goes negative.
+    // A thief letter can cost points, but the score never goes negative.
     this.score = Math.max(0, this.score + points);
     this.notify();
   }
@@ -995,8 +845,8 @@ export class GameEngine {
 
   abandonSector() {
     // Restarting by choice costs the same as losing every ship, so a fresh
-    // set of five ships is never free. Deathmatch rounds cannot be abandoned.
-    if (this.gameState !== "running" || this.sectorPlan.deathmatch) return 0;
+    // set of five ships is never free.
+    if (this.gameState !== "running") return 0;
     const penalty = this.chargeSectorLoss();
     this.restartLevel();
     return penalty;
@@ -1006,7 +856,7 @@ export class GameEngine {
     if (this.gameState === "running") this.gameState = "paused";
     this.accumulator = 0;
     this.inputManager.resetKeys();
-    this.rockets.forEach((rocket) => { rocket.reverseHeld = false; });
+    if (this.ship) this.ship.reverseHeld = false;
   }
 
   resume() {
@@ -1017,11 +867,11 @@ export class GameEngine {
 
   snapshot() {
     return {
-      mode: this.mode, score: this.score, scores: [...this.scores], level: this.level, ships: [...this.ships],
+      score: this.score, level: this.level, ships: this.ships,
       remainingBalls: this.balls.filter((ball) => ball.live).length + this.pendingSpawns.filter(isEnemySpawn).length,
       ...this.pressureStatus(),
-      pilots: this.rockets.map(({ playerId, mass, baseMass, acceleration, live, shield, thief }) =>
-        ({ playerId, mass, baseMass, acceleration, live, shield, thief })),
+      ship: this.ship && (({ mass, baseMass, acceleration, live, shield, thief }) =>
+        ({ mass, baseMass, acceleration, live, shield, thief }))(this.ship),
     };
   }
 

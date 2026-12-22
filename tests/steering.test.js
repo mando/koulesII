@@ -4,40 +4,39 @@ import { GameEngine, WORLD, PHYSICS_STEP } from "../src/game/GameEngine.js";
 import { selectKouleTarget, getKouleSteering } from "../src/game/steering.js";
 
 function arena() {
-  return new GameEngine({ resetKeys() {}, getPlayerControls() { return {}; } }, null, () => 0.9);
+  return new GameEngine({ resetKeys() {}, getControls() { return {}; } }, null, () => 0.9);
 }
 
-test("ordinary and letter Koules target the nearest living ship and never another Koule", () => {
+test("ordinary and letter Koules target the living, unshielded ship and never another Koule", () => {
   for (const type of ["ball_small", "ball_large"]) {
     for (const upgrade of [null, "M", "A"]) {
       const engine = arena();
       const hunter = engine.createGameObject({ type, upgrade, x: 400, y: 360 });
       engine.createGameObject({ type: "ball_small", upgrade: upgrade ? null : "A", x: 390, y: 360 });
-      const dead = engine.createGameObject({ type: "rocket", x: 395, y: 360, live: false });
-      const far = engine.createGameObject({ type: "rocket", x: 100, y: 360 });
-      const near = engine.createGameObject({ type: "rocket", x: 650, y: 360 });
-      assert.equal(selectKouleTarget(hunter, engine.rockets), near);
-      far.x = 200;
-      assert.equal(selectKouleTarget(hunter, engine.rockets), far);
-      far.live = false;
-      assert.equal(selectKouleTarget(hunter, engine.rockets), near);
-      near.live = false;
-      assert.equal(selectKouleTarget(hunter, engine.rockets), null);
-      assert.equal(dead.live, false);
+      const ship = engine.createGameObject({ type: "rocket", x: 650, y: 360 });
+      assert.equal(selectKouleTarget(ship), ship);
+      engine.updatePhysics(1 / 25);
+      assert.ok(hunter.vx > 0, "heads for the ship, not the nearer Koule");
+      ship.shield = 1;
+      assert.equal(selectKouleTarget(ship), null);
+      ship.shield = 0;
+      ship.live = false;
+      assert.equal(selectKouleTarget(ship), null);
+      assert.equal(selectKouleTarget(null), null);
     }
   }
 });
 
-test("Koules switch to a closer ship immediately, as in the original", () => {
+test("Koules turn toward the ship's new position at once, as in the original", () => {
   const engine = arena();
   const hunter = engine.createGameObject({ type: "ball_small", x: 400, y: 360 });
-  const first = engine.createGameObject({ type: "rocket", x: 200, y: 360 });
-  const second = engine.createGameObject({ type: "rocket", x: 610, y: 360 });
-  assert.equal(selectKouleTarget(hunter, engine.rockets), first);
-  second.x = 599;
-  assert.equal(selectKouleTarget(hunter, engine.rockets), second);
-  first.x = 202;
-  assert.equal(selectKouleTarget(hunter, engine.rockets), first);
+  const ship = engine.createGameObject({ type: "rocket", x: 200, y: 360 });
+  engine.updatePhysics(1 / 25);
+  assert.ok(hunter.vx < 0);
+  hunter.vx = hunter.vy = 0;
+  ship.x = 610;
+  engine.updatePhysics(1 / 25);
+  assert.ok(hunter.vx > 0);
 });
 
 test("letter balls chase ships with the same full thrust as ordinary Koules", () => {
@@ -81,7 +80,7 @@ test("Koules fall back to the center when no living ship remains, ignoring other
 test("pause freezes a letter ball's pursuit and resume continues toward the same ship", () => {
   const engine = arena();
   engine.gameState = "running";
-  const ship = engine.createGameObject({ type: "rocket", playerId: 0, x: 100, y: 100 });
+  const ship = engine.createGameObject({ type: "rocket", x: 100, y: 100 });
   const letter = engine.createGameObject({ type: "ball_small", upgrade: "A", x: 480, y: 360 });
   engine.update(0.5);
   const before = engine.distance(letter, ship);

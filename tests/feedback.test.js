@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { GameEngine, PHYSICS_STEP, WORLD, OBJECT_RADII, PLAYER_COLORS, LETTER_COLORS } from "../src/game/GameEngine.js";
+import { GameEngine, PHYSICS_STEP, WORLD, OBJECT_RADII, SHIP_COLOR, LETTER_COLORS } from "../src/game/GameEngine.js";
 import { WORLD_SCALE } from "../src/game/world.js";
 import { SHIP_OUTLINE } from "../src/game/collisions.js";
 
 function arena() {
-  const engine = new GameEngine({ resetKeys() {}, getPlayerControls() { return {}; } }, null, () => 0.999);
+  const engine = new GameEngine({ resetKeys() {}, getControls() { return {}; } }, null, () => 0.999);
   engine.gameState = "running";
   const effects = [];
   engine.on("effect", (data) => effects.push(data));
@@ -27,7 +27,7 @@ test("objects keep koules.h proportions to the arena, so it is as crowded as the
 
 test("a ship's contact pays one point per 25 Hz tick, however many substeps it spans", () => {
   const { engine } = arena();
-  const ship = engine.createGameObject({ type: "rocket", playerId: 0, x: 300, y: 360, rotation: Math.PI / 2 });
+  const ship = engine.createGameObject({ type: "rocket", x: 300, y: 360, rotation: Math.PI / 2 });
   const ball = engine.createGameObject({ type: "ball_small", x: 330, y: 360 });
   const press = () => {
     Object.assign(ship, { x: 300, y: 360, vx: 0, vy: 0 });
@@ -44,10 +44,10 @@ test("a ship's contact pays one point per 25 Hz tick, however many substeps it s
   assert.equal(engine.score, 2);
 });
 
-test("each object a ship touches pays, ship pairs pay once, and Koule pairs pay nothing", () => {
+test("each object the ship touches pays once a tick, and Koule pairs pay nothing", () => {
   const { engine } = arena();
-  const ship = engine.createGameObject({ type: "rocket", playerId: 0, x: 300, y: 360, rotation: Math.PI / 2 });
-  const other = engine.createGameObject({ type: "rocket", playerId: 1, x: 300, y: 330 });
+  const ship = engine.createGameObject({ type: "rocket", x: 300, y: 360, rotation: Math.PI / 2 });
+  const other = engine.createGameObject({ type: "ball_large", x: 300, y: 330 });
   const a = engine.createGameObject({ type: "ball_small", x: 330, y: 360 });
   const b = engine.createGameObject({ type: "ball_small", x: 600, y: 200 });
   const c = engine.createGameObject({ type: "ball_large", x: 620, y: 200 });
@@ -63,14 +63,14 @@ test("each object a ship touches pays, ship pairs pay once, and Koule pairs pay 
 
 test("bump points come from the running simulation, and holes pay only their own score", () => {
   const { engine } = arena();
-  const ship = engine.createGameObject({ type: "rocket", playerId: 0, x: 300, y: 360, rotation: Math.PI / 2 });
+  const ship = engine.createGameObject({ type: "rocket", x: 300, y: 360, rotation: Math.PI / 2 });
   engine.createGameObject({ type: "ball_small", x: 330, y: 360 });
   engine.createGameObject({ type: "ball_small", x: 600, y: 200 });
   engine.createGameObject({ type: "ball_small", x: 620, y: 200 });
   engine.update(PHYSICS_STEP);
   assert.equal(engine.score, 1);
   const { engine: holed } = arena();
-  const pilot = holed.createGameObject({ type: "rocket", playerId: 0, x: 300, y: 360 });
+  const pilot = holed.createGameObject({ type: "rocket", x: 300, y: 360 });
   holed.createGameObject({ type: "hole", x: 300, y: 360 });
   holed.handleCollision(pilot, holed.holes[0]);
   assert.equal(pilot.live, false);
@@ -80,8 +80,7 @@ test("bump points come from the running simulation, and holes pay only their own
 
 test("deaths explode at the object's size and color; a letter return only sparks", () => {
   const { engine, effects } = arena();
-  const ship = engine.createGameObject({ type: "rocket", playerId: 2, x: 300, y: 360 });
-  engine.ships = [5, 5, 5];
+  const ship = engine.createGameObject({ type: "rocket", x: 300, y: 360 });
   engine.destroyObject(ship, "wall");
   const large = engine.createGameObject({ type: "ball_large", x: 24, y: 300 });
   engine.destroyObject(large, "wall");
@@ -92,7 +91,7 @@ test("deaths explode at the object's size and color; a letter return only sparks
   engine.destroyObject(returning, "wall");
   assert.equal(returning.live, true);
   assert.deepEqual(effects, [
-    { kind: "explosion", x: 300, y: 360, radius: OBJECT_RADII.rocket, color: PLAYER_COLORS[2] },
+    { kind: "explosion", x: 300, y: 360, radius: OBJECT_RADII.rocket, color: SHIP_COLOR },
     { kind: "explosion", x: 24, y: 300, radius: OBJECT_RADII.ball_large, color: 0xffbf69 },
     { kind: "explosion", x: 12, y: 300, radius: OBJECT_RADII.ball_small, color: LETTER_COLORS.M },
     { kind: "spark", x: 24, y: 500, radius: OBJECT_RADII.ball_large, color: LETTER_COLORS.A },

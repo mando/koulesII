@@ -44,8 +44,8 @@ const SECTOR_STORIES = new Map([
     title: "The weight of the job.",
     paragraphs: [
       "Flight control has reviewed your progress and promoted you to the same job, farther from home.",
-      "Keep an eye out for your green and blue acquaintances. The crew shares one score. Each pilot keeps their own five ships and their own improvements.",
-      "Keep someone flying. When every ship is gone, the whole crew flies the sector again. Every sector starts you fresh. Accounting calls this efficiency.",
+      "Keep an eye out for your green and blue acquaintances. Their improvements last as long as your ship does.",
+      "When your last ship goes, you fly the sector again. Every sector starts you fresh. Accounting calls this efficiency.",
     ],
   }],
   [20, {
@@ -100,8 +100,8 @@ const SECTOR_STORIES = new Map([
     title: "Professional courtesy.",
     paragraphs: [
       "Earth’s scientists have finally stolen SUBWAY’s equipment. They describe this as research.",
-      "From the next sector, violet letter balls carry the thief toolkit: 30 points, and your cockpit glows violet. The next heavy ball you touch hands you its extra weight. Touch another pilot instead and you take their upgrades; if they are armed too, you swap masses.",
-      "One theft per toolkit. Stealing from your own crew is legal, technically.",
+      "From the next sector, violet letter balls carry the thief toolkit: 30 points, and your cockpit glows violet. The next heavy ball you touch hands you its extra weight.",
+      "One theft per toolkit. Flight control would prefer not to know where you learned this.",
     ],
   }],
   [71, {
@@ -154,9 +154,8 @@ const HEAVY_STORY = {
   ],
 };
 
-export function getSectorStory(level, playerCount = 1) {
-  const heavySector = playerCount === 1 ? 14 : 12;
-  const story = level === heavySector ? HEAVY_STORY : level === 91 ? {
+export function getSectorStory(level) {
+  const story = level === 14 ? HEAVY_STORY : level === 91 ? {
     title: "The welcoming committee.",
     paragraphs: [
       "Heavy balls have stopped waiting for an invitation. They now join every starting formation.",

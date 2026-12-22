@@ -182,12 +182,6 @@ canvas {
 .hud .eyebrow {
   font-size: 8px;
 }
-.ships span + span {
-  margin-left: 0.4em;
-}
-.scores span + span {
-  margin-left: 0.6em;
-}
 .menu {
   position: absolute;
   inset: 0;
@@ -262,7 +256,7 @@ h2 {
 .danger-dot {
   background: #e6808b;
 }
-.crew-label {
+.setting-label {
   text-align: left;
   display: block;
   font-size: 8px;
@@ -270,15 +264,14 @@ h2 {
   color: #90a8b9;
   margin: 18px 0 12px;
 }
-.crew-label + .crew-label { margin-top: 0; }
-/* Mode, crew, steering, and difficulty share two rows, or stack when narrow. */
+/* Steering and difficulty sit side by side, or stack when narrow. */
 .flight-settings {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 12px;
   margin: 18px 0 12px;
 }
-.flight-settings .crew-label {
+.flight-settings .setting-label {
   margin: 0;
 }
 select {
@@ -360,21 +353,6 @@ thead th {
   font-size: 8px;
   color: #7894a9;
   font-weight: 400;
-}
-.pilot-1 {
-  color: #54c7ff;
-}
-.pilot-2 {
-  color: #ff6b7c;
-}
-.pilot-3 {
-  color: #89e6a4;
-}
-.pilot-4 {
-  color: #ffcf70;
-}
-.pilot-5 {
-  color: #c49bff;
 }
 .panel .manual-notes {
   font-size: 9px;
@@ -553,7 +531,7 @@ kbd:first-child {
     margin-bottom: 10px;
     font-size: 8px;
   }
-  .crew-label {
+  .setting-label {
     margin-top: 10px;
   }
   .primary-button,

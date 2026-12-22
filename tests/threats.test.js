@@ -13,13 +13,12 @@ const KICK = 20 * 25 * S / 0.8;
 // this many pixels a tick per tick (drag 0.8 multiplies it by four).
 const pixelsPerTick = (acceleration) => acceleration / DAMPING / S / 25;
 
-function sector(level, { crew = 1, difficulty } = {}) {
+function sector(level, { difficulty } = {}) {
   let seed = 7;
   const random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; };
-  const engine = new GameEngine({ resetKeys() {}, getPlayerControls() { return {}; } }, { playSound() {} }, random);
+  const engine = new GameEngine({ resetKeys() {}, getControls() { return {}; } }, { playSound() {} }, random);
   if (difficulty) engine.setDifficulty(difficulty);
   engine.level = level;
-  engine.playerCount = crew;
   engine.initLevel();
   engine.gameState = "running";
   return engine;
@@ -27,7 +26,7 @@ function sector(level, { crew = 1, difficulty } = {}) {
 
 function empty(engine) {
   engine.objects = [];
-  engine.rockets = [];
+  engine.ship = null;
   engine.pendingSpawns = [];
   return engine;
 }
@@ -47,7 +46,7 @@ function scripted(...values) {
 }
 
 test("later threats join the reinforcements at the original's sectors and limits", () => {
-  const rules = (n, crew = 1) => Object.fromEntries(getSectorPlan(n, crew).reinforcements.map((rule) => [rule.type, rule]));
+  const rules = (n) => Object.fromEntries(getSectorPlan(n).reinforcements.map((rule) => [rule.type, rule]));
   assert.equal(rules(20).magnet, undefined);
   assert.deepEqual(rules(21).magnet, { type: "magnet", limit: 2, roll: 550 });
   assert.equal(rules(41).magnet.limit, 3);
@@ -56,7 +55,6 @@ test("later threats join the reinforcements at the original's sectors and limits
   assert.equal(rules(81).lunatic, undefined);
   assert.deepEqual([82, 83, 84, 99].map((n) => rules(n).lunatic.limit), [1, 2, 3, 3]);
   assert.equal(rules(82).lunatic.roll, 800 + 110 - 81);
-  assert.equal(rules(82, 2).lunatic.roll, 450 + 110 - 81);
   // update_game() order: balls, lunatics, holes, heavy balls, inspectors, magnets.
   assert.deepEqual(getSectorPlan(99).reinforcements.map((rule) => rule.type),
     ["ball_small", "lunatic", "hole", "ball_large", "inspector", "magnet"]);
@@ -89,13 +87,13 @@ test("the last quarter of letter rolls brings T from 42, S from 62, and G from 5
 
 test("T strips upgrades and costs 30 points, G pays up to 4 A and 9 M bonuses, S arms a thief", () => {
   const engine = empty(sector(60));
-  const ship = engine.createRocket({ x: 300, y: 300 }, 0, 0);
+  const ship = engine.createShip({ x: 300, y: 300 }, 0);
   Object.assign(ship, { mass: 7.2, acceleration: 1.59 });
   engine.score = 50;
   engine.collectLetter(ship, engine.createGameObject({ type: "ball_small", upgrade: "T", x: 330, y: 300 }));
   assert.deepEqual([ship.mass, ship.acceleration, engine.score], [4, 1.2 - 0.13, 20]);
   engine.collectLetter(ship, engine.createGameObject({ type: "ball_small", upgrade: "T", x: 330, y: 300 }));
-  assert.equal(engine.score, 0, "the crew score never goes negative");
+  assert.equal(engine.score, 0, "the score never goes negative");
   engine.random = scripted(0.999, 0.999);
   engine.collectLetter(ship, engine.createGameObject({ type: "ball_small", upgrade: "G", x: 330, y: 300 }));
   close(ship.acceleration, 1.07 + 4 * 0.13);
@@ -107,41 +105,28 @@ test("T strips upgrades and costs 30 points, G pays up to 4 A and 9 M bonuses, S
   engine.collectLetter(ship, engine.createGameObject({ type: "ball_small", upgrade: "S", x: 330, y: 300 }));
   assert.equal(ship.thief, true);
   assert.equal(engine.score, 90);
-  assert.equal(engine.snapshot().pilots[0].thief, true);
+  assert.equal(engine.snapshot().ship.thief, true);
 });
 
-test("a thief steals once: a heavy ball's extra mass, another ship's upgrades, or a swap with a thief", () => {
-  const engine = empty(sector(62, { crew: 2 }));
+test("a thief steals once: a heavy ball's extra mass", () => {
+  const engine = empty(sector(62));
   engine.random = () => 0.999;
-  const thief = engine.createRocket({ x: 300, y: 300 }, 0, Math.PI / 2);
+  const thief = engine.createShip({ x: 300, y: 300 }, Math.PI / 2);
   thief.thief = true;
+  // Ordinary balls are safe from it.
+  const small = engine.createGameObject({ type: "ball_small", x: nose(thief, OBJECT_RADII.ball_small), y: 300 });
+  engine.handleCollision(thief, small);
+  assert.deepEqual([thief.mass, small.mass, thief.thief], [4, 3, true]);
+  small.live = false;
+  engine.bumpContacts.clear();
   const heavy = engine.createGameObject({ type: "ball_large", x: nose(thief, OBJECT_RADII.ball_large), y: 300 });
   engine.handleCollision(thief, heavy);
   assert.deepEqual([thief.mass, heavy.mass, thief.thief], [9, 3, false]);
   // Without the toolkit, nothing more is taken.
   engine.bumpContacts.clear();
-  Object.assign(heavy, { x: nose(thief, OBJECT_RADII.ball_large), y: 300 });
+  Object.assign(heavy, { x: nose(thief, OBJECT_RADII.ball_large), y: 300, mass: 8 });
   engine.handleCollision(thief, heavy);
-  assert.equal(thief.mass, 9);
-
-  const victim = engine.createRocket({ x: 600, y: 300 }, 1, -Math.PI / 2);
-  Object.assign(victim, { mass: 6.4, acceleration: 1.46 });
-  thief.thief = true;
-  // Ships meet as circles of the ship's radius.
-  Object.assign(thief, { x: 600 - 40, y: 300, mass: 4, acceleration: 1.2, rotation: Math.PI / 2 });
-  assert.ok(getContact(thief, victim));
-  engine.bumpContacts.clear();
-  engine.handleCollision(thief, victim);
-  close(thief.mass, 6.4);
-  close(thief.acceleration, 1.46);
-  assert.deepEqual([victim.mass, victim.acceleration, thief.thief], [4, 1.2 - 0.13, false]);
-
-  thief.thief = victim.thief = true;
-  engine.bumpContacts.clear();
-  Object.assign(thief, { x: 600 - 40, y: 300 });
-  Object.assign(victim, { x: 600, y: 300 });
-  engine.handleCollision(thief, victim);
-  assert.deepEqual([thief.mass, victim.mass, thief.thief, victim.thief], [4, 6.4, false, false]);
+  assert.deepEqual([thief.mass, heavy.mass], [9, 8]);
 });
 
 test("from sector 52 a thief letter knocked into a wall comes back as a goodie", () => {
@@ -159,22 +144,23 @@ test("from sector 52 a thief letter knocked into a wall comes back as a goodie",
   }
 });
 
-test("magnetic holes pull unshielded ships at up to 80% of a ball's thrust, and nothing else", () => {
+test("magnetic holes pull an unshielded ship at up to 80% of a ball's thrust, and nothing else", () => {
   const engine = empty(sector(21));
   const magnet = engine.createGameObject({ type: "magnet", x: 480, y: 360 });
-  const far = engine.createRocket({ x: 480 - 400 * S, y: 360 }, 0, 0);
-  const near = engine.createRocket({ x: 480 + 100 * S, y: 360 }, 1, 0);
-  const shielded = engine.createRocket({ x: 480, y: 360 - 150 * S }, 2, 0, 3);
+  const ship = engine.createShip({ x: 480 - 400 * S, y: 360 }, 0);
   const ball = engine.createGameObject({ type: "ball_small", x: 480, y: 360 + 150 * S });
-  const pulls = engine.collectPulls();
+  let pulls = engine.collectPulls();
   // 1.2 × 200 / 400 = 0.6 pixels a tick per tick, settling at 2.4 pixels a tick.
-  close(pixelsPerTick(pulls.get(far).x / far.mass), 0.6 * 4);
-  close(pulls.get(far).y, 0);
-  // Within 250 pixels the pull is capped at 0.96, settling at 3.84 pixels a tick.
-  close(pixelsPerTick(-pulls.get(near).x / near.mass), 0.96 * 4);
-  assert.equal(pulls.has(shielded), false);
+  close(pixelsPerTick(pulls.get(ship).x / ship.mass), 0.6 * 4);
+  close(pulls.get(ship).y, 0);
   assert.equal(pulls.has(ball), false);
   assert.equal(pulls.has(magnet), false);
+  // Within 250 pixels the pull is capped at 0.96, settling at 3.84 pixels a tick.
+  ship.x = 480 + 100 * S;
+  pulls = engine.collectPulls();
+  close(pixelsPerTick(-pulls.get(ship).x / ship.mass), 0.96 * 4);
+  ship.shield = 3;
+  assert.equal(engine.collectPulls().has(ship), false);
 });
 
 test("a magnetic hole collapses after one meal and may return as a letter; neither hole takes the Applepolisher", () => {
@@ -203,7 +189,7 @@ test("a magnetic hole collapses after one meal and may return as a letter; neith
 
 test("magnetic holes count as holes, not as enemies a sector must clear", () => {
   const engine = empty(sector(21));
-  engine.createRocket({ x: 200, y: 200 }, 0, 0);
+  engine.createShip({ x: 200, y: 200 }, 0);
   const magnet = engine.createGameObject({ type: "magnet", x: 600, y: 400 });
   assert.deepEqual(engine.holes, [magnet]);
   assert.deepEqual(engine.balls, []);
@@ -214,7 +200,7 @@ test("magnetic holes count as holes, not as enemies a sector must clear", () => 
 test("from sector 32 a ball can spit a tether at a ship, at most once a tick", () => {
   for (const [level, tethered] of [[31, false], [32, true]]) {
     const engine = empty(sector(level));
-    const ship = engine.createRocket({ x: 300, y: 300 }, 0, Math.PI / 2);
+    const ship = engine.createShip({ x: 300, y: 300 }, Math.PI / 2);
     const ball = engine.createGameObject({ type: "ball_small", x: nose(ship, OBJECT_RADII.ball_small), y: 300 });
     let rolls = 0;
     engine.random = () => { rolls++; return 0; };
@@ -227,7 +213,7 @@ test("from sector 32 a ball can spit a tether at a ship, at most once a tick", (
   }
   // Heavy balls never spit.
   const engine = empty(sector(60));
-  const ship = engine.createRocket({ x: 300, y: 300 }, 0, Math.PI / 2);
+  const ship = engine.createShip({ x: 300, y: 300 }, Math.PI / 2);
   const heavy = engine.createGameObject({ type: "ball_large", x: nose(ship, OBJECT_RADII.ball_large), y: 300 });
   engine.random = () => 0;
   engine.handleCollision(ship, heavy);
@@ -237,7 +223,7 @@ test("from sector 32 a ball can spit a tether at a ship, at most once a tick", (
 
 test("a tether is a 64-pixel spring, stiffer when squeezed, and breaks when its ship goes", () => {
   const engine = empty(sector(40));
-  const ship = engine.createRocket({ x: 300, y: 300 }, 0, 0);
+  const ship = engine.createShip({ x: 300, y: 300 }, 0);
   const ball = engine.createGameObject({ type: "ball_small", x: 300 + 200 * S, y: 300, tether: ship.id });
   let pulls = engine.collectPulls();
   // 136 pixels stretched: 17 pixels a tick per tick, shared out by mass.
@@ -254,7 +240,7 @@ test("a tether is a 64-pixel spring, stiffer when squeezed, and breaks when its 
 
 test("ships cannot push an inspector: it holds still and sends them back at twice the speed", () => {
   const engine = empty(sector(71));
-  const ship = engine.createRocket({ x: 300, y: 300 }, 0, Math.PI / 2);
+  const ship = engine.createShip({ x: 300, y: 300 }, Math.PI / 2);
   const inspector = engine.createGameObject({ type: "inspector", x: nose(ship, OBJECT_RADII.inspector), y: 300, vx: 30 });
   const spot = inspector.x;
   ship.vx = 200;
@@ -273,7 +259,7 @@ test("ships cannot push an inspector: it holds still and sends them back at twic
 test("lunatics shove whatever they touch and chase it in, whatever its mass", () => {
   for (const mass of [4, 12]) {
     const engine = empty(sector(82));
-    const ship = engine.createRocket({ x: 300, y: 300 }, 0, Math.PI / 2);
+    const ship = engine.createShip({ x: 300, y: 300 }, Math.PI / 2);
     ship.mass = mass;
     const lunatic = engine.createGameObject({ type: "lunatic", x: nose(ship, OBJECT_RADII.lunatic), y: 300 });
     engine.handleCollision(ship, lunatic);
@@ -292,7 +278,7 @@ test("lunatics shove whatever they touch and chase it in, whatever its mass", ()
 
 test("lunatics chase ships like Koules, and inspectors do not move on their own", () => {
   const engine = empty(sector(90));
-  const ship = engine.createRocket({ x: 700, y: 360 }, 0, 0);
+  const ship = engine.createShip({ x: 700, y: 360 }, 0);
   const lunatic = engine.createGameObject({ type: "lunatic", x: 400, y: 360 });
   const inspector = engine.createGameObject({ type: "inspector", x: 400, y: 200 });
   engine.updatePhysics(1 / 25);
@@ -304,7 +290,7 @@ test("lunatics chase ships like Koules, and inspectors do not move on their own"
 test("inspectors and lunatics must leave before a sector is clear", () => {
   for (const type of ["inspector", "lunatic"]) {
     const engine = empty(sector(85));
-    engine.createRocket({ x: 200, y: 200 }, 0, 0);
+    engine.createShip({ x: 200, y: 200 }, 0);
     const foe = engine.createGameObject({ type, x: 600, y: 400 });
     engine.checkGameState();
     assert.equal(engine.gameState, "running");
@@ -327,19 +313,19 @@ test("lunatics, inspectors, and magnetic holes can come back from the wall as le
   }
 });
 
-test("sector 100 sets the Applepolisher among nine balls, with the crew a third of the arena away", () => {
-  for (const crew of [1, 2, 3, 4, 5]) {
-    const engine = sector(100, { crew });
+test("sector 100 sets the Applepolisher among nine balls, with the ship a third of the arena away", () => {
+  for (let run = 0; run < 5; run++) {
+    const engine = sector(100);
+    for (let skip = 0; skip < run; skip++) engine.random();
+    engine.initLevel();
     const apples = engine.objects.filter((obj) => obj.type === "apple");
     assert.equal(apples.length, 1);
     assert.deepEqual([apples[0].x, apples[0].y, apples[0].mass, apples[0].radius], [480, 360, 34, 48]);
     assert.equal(engine.objects.filter((obj) => obj.type === "ball_small").length, 9);
-    assert.equal(engine.rockets.length, crew);
-    for (const ship of engine.rockets) {
-      close(engine.distance(ship, apples[0]), WORLD.height / 3);
-      assert.equal(ship.mass, 4);
-      assert.ok(ship.shield > 0);
-    }
+    assert.equal(engine.objects.filter((obj) => obj.type === "rocket").length, 1);
+    close(engine.distance(engine.ship, apples[0]), WORLD.height / 3);
+    assert.equal(engine.ship.mass, 4);
+    assert.ok(engine.ship.shield > 0);
     for (const obj of engine.objects) {
       for (const other of engine.objects) {
         if (obj !== other) assert.ok(!getContact(obj, other), `${obj.type} overlaps ${other.type}`);
@@ -378,7 +364,7 @@ test("the finale keeps sending balls at once and ends only when the Applepolishe
 
 test("a light ship bounces hard off the Applepolisher, which barely moves", () => {
   const engine = empty(sector(100));
-  const ship = engine.createRocket({ x: 300, y: 360 }, 0, Math.PI / 2);
+  const ship = engine.createShip({ x: 300, y: 360 }, Math.PI / 2);
   const apple = engine.createGameObject({ type: "apple", x: nose(ship, OBJECT_RADII.apple), y: 360 });
   engine.handleCollision(ship, apple);
   close(apple.vx, KICK * 4 / 34);
@@ -396,7 +382,7 @@ test("difficulty sets ship thrust and mass, drag, and bump strength from the ori
   ]) {
     const engine = sector(30, { difficulty: name });
     assert.equal(engine.difficulty, name);
-    assert.deepEqual([engine.rockets[0].mass, engine.rockets[0].acceleration], [mass, acceleration]);
+    assert.deepEqual([engine.ship.mass, engine.ship.acceleration], [mass, acceleration]);
     close(engine.physics.cruise, cruise, 1e-6);
     close(engine.physics.kick, kick, 1e-6);
     // Early sectors still add the original's mass assistance on top.
@@ -409,12 +395,12 @@ test("a new difficulty takes effect when the next sector starts or restarts", ()
   const medium = engine.physics;
   engine.setDifficulty("very-hard");
   assert.equal(engine.physics, medium);
-  assert.equal(engine.rockets[0].mass, 4);
+  assert.equal(engine.ship.mass, 4);
   engine.restartLevel();
-  assert.equal(engine.rockets[0].mass, 2);
+  assert.equal(engine.ship.mass, 2);
   close(engine.physics.cruise, 1.2 * 9 * 25 * S);
   engine.setDifficulty("nonsense");
   assert.equal(engine.difficulty, "medium");
-  engine.startGame({ playerCount: 1, difficulty: "easy" });
-  assert.deepEqual([engine.level, engine.rockets[0].acceleration], [1, 2]);
+  engine.startGame({ difficulty: "easy" });
+  assert.deepEqual([engine.level, engine.ship.acceleration], [1, 2]);
 });

@@ -14,8 +14,8 @@ export const layout = `
         <div id="loading" class="loading">Preparing the arena…</div>
         <div id="ui-overlay" class="hud hidden">
           <div><span class="eyebrow">SCORE</span><strong id="score">000000</strong></div>
-          <div><span class="eyebrow" id="level-label">SECTOR</span><strong id="level">01</strong></div>
-          <div><span class="eyebrow">SHIPS</span><strong id="ships" class="ships">5</strong></div>
+          <div><span class="eyebrow">SECTOR</span><strong id="level">01</strong></div>
+          <div><span class="eyebrow">SHIPS</span><strong id="ships">5</strong></div>
           <div><span class="eyebrow">BALLS LEFT</span><strong id="balls-left">4</strong></div>
         </div>
         <section id="main-menu" class="menu hidden" aria-labelledby="menu-title">
@@ -26,10 +26,8 @@ export const layout = `
             <div class="mission-rules"><span><i class="ball-dot"></i> Clear the arena</span><span><i class="danger-dot"></i> Walls are deadly</span></div>
             <button id="resume-game" class="primary-button hidden">Resume flight <span>↗</span></button>
             <div class="flight-settings">
-              <label class="crew-label" for="game-mode">MODE <select id="game-mode"><option value="cooperative">Cooperative</option><option value="deathmatch">Deathmatch</option></select></label>
-              <label class="crew-label" for="player-count">FLIGHT CREW <select id="player-count"><option value="1">1 pilot — solo</option><option value="2">2 pilots — co-op</option><option value="3">3 pilots — co-op</option><option value="4">4 pilots — co-op</option><option value="5">5 pilots — co-op</option></select></label>
-              <label class="crew-label" for="control-mode">STEERING <select id="control-mode"><option value="direct">Direct — point</option><option value="rotate">Rotate — turn</option></select></label>
-              <label class="crew-label" for="difficulty">DIFFICULTY <select id="difficulty"><option value="very-hard">Very hard</option><option value="hard">Hard</option><option value="medium" selected>Medium (original)</option><option value="easy">Easy</option><option value="very-easy">Very easy</option></select></label>
+              <label class="setting-label" for="control-mode">STEERING <select id="control-mode"><option value="direct">Direct — point</option><option value="rotate">Rotate — turn</option></select></label>
+              <label class="setting-label" for="difficulty">DIFFICULTY <select id="difficulty"><option value="very-hard">Very hard</option><option value="hard">Hard</option><option value="medium" selected>Medium (original)</option><option value="easy">Easy</option><option value="very-easy">Very easy</option></select></label>
             </div>
             <button id="start-game" class="primary-button">Launch mission <span>↗</span></button>
             <button id="show-controls" class="secondary-button">Flight manual / controls</button>
@@ -43,17 +41,12 @@ export const layout = `
             <span class="eyebrow accent">FLIGHT MANUAL / 01</span>
             <h2 id="controls-title">Stay in control.</h2>
             <p><strong>Direct steering</strong> (default): your ship turns to face the way you press and thrusts while you hold. Press two keys for a diagonal. <strong>Rotate steering</strong>: up thrusts forward, left/right rotate, and down flips 180° once per press. Release thrust to settle quickly; brake for extra control.</p>
-            <table><caption class="sr-only">Keyboard controls by player</caption><thead><tr><th>Pilot</th><th>Up</th><th>Left</th><th>Down</th><th>Right</th><th>Brake</th></tr></thead><tbody>
-              <tr><th class="pilot-1">01</th><td>↑</td><td>←</td><td>↓</td><td>→</td><td>Space</td></tr>
-              <tr><th class="pilot-2">02</th><td>W</td><td>A</td><td>S</td><td>D</td><td>Shift</td></tr>
-              <tr><th class="pilot-3">03</th><td>I</td><td>J</td><td>K</td><td>L</td><td>U</td></tr>
-              <tr><th class="pilot-4">04</th><td>Numpad 8</td><td>4</td><td>2</td><td>6</td><td>0</td></tr>
-              <tr><th class="pilot-5">05</th><td>T</td><td>F</td><td>G</td><td>H</td><td>R</td></tr>
+            <table><caption class="sr-only">Keyboard controls</caption><thead><tr><th>Up</th><th>Left</th><th>Down</th><th>Right</th><th>Brake</th></tr></thead><tbody>
+              <tr><td>↑</td><td>←</td><td>↓</td><td>→</td><td>Space</td></tr>
             </tbody></table>
-            <p class="manual-notes"><kbd>Esc</kbd> Pause / resume &nbsp; <kbd>R</kbd> Restart sector* &nbsp; <kbd>?</kbd> Debug stats<br><small>*Costs the same as losing the sector. Use Shift + R with five pilots; R is pilot 5’s brake.</small></p>
-            <p class="manual-notes">Balls: 5 / 10 points at a wall, 10 / 20 in a hole, 1 per bump. A cleared sector pays 100 + 20 per ship left. Each pilot has five ships per sector, each shielded until it thrusts. Losing them all costs 100 points per pilot. Black holes absorb on contact.</p>
-            <p class="manual-notes">New threats arrive with a transmission: holes (sector 7), heavy balls (14, or 12 with a crew), magnetic holes (21), spit (32), thieves (42), inspectors (71), lunatics (82), and the Applepolisher (100). Reinforcements appear in warning rings after the countdown.</p>
-            <p class="manual-notes">Deathmatch: one ship each per round. A wreck pays every pilot still flying 100, the last one 50 more. Alone, you fight a tethered lunatic for ±100.</p>
+            <p class="manual-notes"><kbd>Esc</kbd> Pause / resume &nbsp; <kbd>R</kbd> Restart sector* &nbsp; <kbd>?</kbd> Debug stats<br><small>*Costs the same as losing the sector.</small></p>
+            <p class="manual-notes">Balls: 5 / 10 points at a wall, 10 / 20 in a hole, 1 per bump. A cleared sector pays 100 + 20 per ship left. You have five ships per sector, each shielded until it thrusts. Losing them all costs 100 points. Black holes absorb on contact.</p>
+            <p class="manual-notes">New threats arrive with a transmission: holes (sector 7), heavy balls (14), magnetic holes (21), spit (32), thieves (42), inspectors (71), lunatics (82), and the Applepolisher (100). Reinforcements appear in warning rings after the countdown.</p>
             <button id="back-to-menu" class="secondary-button">← Back to mission</button>
           </div>
         </section>
@@ -64,10 +57,6 @@ export const layout = `
         <section id="level-complete" class="menu hidden" aria-labelledby="level-complete-title"><div class="panel">
           <span class="eyebrow accent" id="level-bonus">ARENA CLEARED / +100 POINTS</span><h2 id="level-complete-title">Still in orbit.</h2><p>Flight control has another assignment.</p><div class="result-score" id="level-score">0</div>
           <button id="next-level" class="primary-button">Next sector <span>↗</span></button><button class="secondary-button return-menu">Main menu</button>
-        </div></section>
-        <section id="round-over" class="menu hidden" aria-labelledby="round-over-title"><div class="panel">
-          <span class="eyebrow accent" id="round-result">ROUND OVER</span><h2 id="round-over-title">Round over.</h2><p id="round-summary">Last ship flying.</p><div class="result-score scores" id="round-scores">0</div><span class="eyebrow">SCORES</span>
-          <button id="next-round" class="primary-button">Next round <span>↗</span></button><button class="secondary-button return-menu">Main menu</button>
         </div></section>
         <section id="mission-complete" class="menu hidden" aria-labelledby="mission-complete-title"><div class="panel">
           <span class="eyebrow accent" id="mission-bonus">APPLEPOLISHER DESTROYED</span><h2 id="mission-complete-title">Mission complete.</h2><p>The invoice has been marked paid.</p><div class="result-score" id="mission-score">0</div><span class="eyebrow">FINAL SCORE</span>

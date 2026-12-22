@@ -6,20 +6,21 @@ import {
 import { getStartingShipMass, SPAWN_WARNING_SECONDS } from "../src/game/progression.js";
 import { selectKouleTarget } from "../src/game/steering.js";
 
-function arena({ crew = 1, controlMode } = {}) {
-  const controls = {};
-  const flips = {};
+function arena({ controlMode } = {}) {
+  // Tests steer by setting controls.held, and queue rotate-mode flips in flips.count.
+  const controls = { held: {} };
+  const flips = { count: 0 };
   const input = {
     resetKeys() {},
-    getPlayerControls(id) { return controls[id] || {}; },
-    consumeReversePresses(id) { const count = flips[id] || 0; flips[id] = 0; return count; },
+    getControls() { return controls.held; },
+    consumeReversePresses() { const { count } = flips; flips.count = 0; return count; },
   };
   let seed = 42;
   const random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; };
   const sounds = [];
   const engine = new GameEngine(input, { playSound(name) { sounds.push(name); } }, random);
   if (controlMode) engine.setControlMode(controlMode);
-  engine.startGame({ playerCount: crew });
+  engine.startGame();
   return { engine, controls, flips, sounds };
 }
 
@@ -39,192 +40,162 @@ function emptyField(engine) {
 
 const shipArrivals = (engine) => engine.pendingSpawns.filter((spawn) => spawn.type === "rocket");
 
-test("every pilot starts each sector, restart, and mission with five ships", () => {
-  for (let crew = 1; crew <= 5; crew++) {
-    const { engine } = arena({ crew });
-    assert.equal(SHIPS_PER_SECTOR, 5);
-    assert.deepEqual(engine.ships, Array(crew).fill(5));
-    assert.deepEqual(engine.snapshot().ships, engine.ships);
-    assert.notEqual(engine.snapshot().ships, engine.ships); // A copy, not live state.
-    engine.ships[0] = 2;
-    engine.restartLevel();
-    assert.deepEqual(engine.ships, Array(crew).fill(5));
-    engine.ships[0] = 1;
-    engine.gameState = "levelComplete";
-    engine.nextLevel();
-    assert.deepEqual(engine.ships, Array(crew).fill(5));
-    engine.ships[0] = 3;
-    engine.startGame({ playerCount: crew });
-    assert.deepEqual(engine.ships, Array(crew).fill(5));
-    assert.equal(engine.score, 0);
-    assert.equal(engine.level, 1);
-  }
+test("the pilot starts each sector, restart, and mission with five ships", () => {
+  const { engine } = arena();
+  assert.equal(SHIPS_PER_SECTOR, 5);
+  assert.equal(engine.ships, 5);
+  assert.equal(engine.snapshot().ships, 5);
+  engine.ships = 2;
+  engine.restartLevel();
+  assert.equal(engine.ships, 5);
+  engine.ships = 1;
+  engine.gameState = "levelComplete";
+  engine.nextLevel();
+  assert.equal(engine.ships, 5);
+  engine.ships = 3;
+  engine.startGame();
+  assert.equal(engine.ships, 5);
+  assert.equal(engine.score, 0);
+  assert.equal(engine.level, 1);
 });
 
-test("a wreck costs that pilot one ship while the rest of the crew flies on", () => {
-  const { engine } = arena({ crew: 3 });
+test("a wreck costs one ship, and the next arrives in a warning ring with base stats", () => {
+  const { engine } = arena();
   const events = [];
   engine.on("shipLost", (event) => events.push(event));
   engine.on("shipArrived", (event) => events.push({ arrived: event }));
-  const [lost, ...others] = engine.rockets;
+  const lost = engine.ship;
   engine.destroyObject(lost, "wall");
-  assert.deepEqual(events, [{ playerId: 0, ships: 4 }]);
-  assert.deepEqual(engine.ships, [4, 5, 5]);
-  assert.deepEqual(shipArrivals(engine).map(({ playerId, remaining }) => ({ playerId, remaining })),
-    [{ playerId: 0, remaining: SPAWN_WARNING_SECONDS }]);
+  assert.deepEqual(events, [{ ships: 4 }]);
+  assert.equal(engine.ships, 4);
+  assert.deepEqual(shipArrivals(engine).map(({ remaining }) => remaining), [SPAWN_WARNING_SECONDS]);
   run(engine, SPAWN_WARNING_SECONDS - 0.1);
   assert.equal(engine.gameState, "running");
-  assert.ok(others.every((ship) => ship.live && engine.rockets.includes(ship)));
-  assert.equal(engine.rockets[0], lost);
+  assert.equal(engine.ship, lost);
   assert.equal(lost.live, false);
   run(engine, 0.2);
-  const replacement = engine.rockets[0];
+  const replacement = engine.ship;
   assert.notEqual(replacement, lost);
   assert.equal(replacement.live, true);
-  assert.equal(replacement.playerId, 0);
-  assert.deepEqual(engine.rockets.map((ship) => ship.playerId), [0, 1, 2]);
-  assert.deepEqual(engine.ships, [4, 5, 5]); // Landing does not cost another ship.
-  assert.deepEqual(events.at(-1), { arrived: { playerId: 0, ships: 4 } });
+  assert.deepEqual(engine.objects.filter((obj) => obj.type === "rocket"), [replacement]); // The wreck is gone.
+  assert.equal(engine.ships, 4); // Landing does not cost another ship.
+  assert.deepEqual(events.at(-1), { arrived: { ships: 4 } });
   close(replacement.mass, getStartingShipMass(1));
   assert.equal(replacement.acceleration, 1.2);
   assert.ok(replacement.shield > ARRIVAL_SHIELD_SECONDS - 0.2 && replacement.shield <= ARRIVAL_SHIELD_SECONDS);
 });
 
-test("a pilot out of ships sits out the sector while teammates keep playing", () => {
-  const { engine, controls } = arena({ crew: 2 });
-  engine.ships = [1, 5];
-  const out = engine.rockets[0];
-  engine.destroyObject(out, "wall");
-  assert.deepEqual(engine.ships, [0, 5]);
-  assert.equal(shipArrivals(engine).length, 0);
-  controls[0] = { up: true, right: true };
-  run(engine, 3);
-  assert.equal(engine.gameState, "running");
-  assert.equal(engine.rockets[0], out);
-  assert.equal(out.live, false);
-  assert.equal(engine.rockets[1].live, true);
-  assert.equal(engine.snapshot().pilots[0].live, false);
-});
-
-test("a ship waiting in its arrival ring keeps a solo sector alive", () => {
+test("a ship waiting in its arrival ring keeps the sector alive", () => {
   const { engine } = arena();
-  engine.destroyObject(engine.rockets[0], "wall");
-  assert.equal(engine.rockets.some((ship) => ship.live), false);
+  engine.destroyObject(engine.ship, "wall");
+  assert.equal(engine.ship.live, false);
   run(engine, SPAWN_WARNING_SECONDS / 2);
   assert.equal(engine.gameState, "running");
   run(engine, SPAWN_WARNING_SECONDS / 2 + 0.05);
-  assert.equal(engine.rockets[0].live, true);
+  assert.equal(engine.ship.live, true);
   assert.equal(engine.gameState, "running");
 });
 
-test("losing every ship loses the sector, bills 100 points per pilot, and retries with five ships", () => {
-  const { engine, sounds } = arena({ crew: 2 });
+test("losing every ship loses the sector, bills 100 points, and retries with five ships", () => {
+  const { engine, sounds } = arena();
   const losses = [];
   engine.on("sectorLost", (event) => losses.push(event));
   engine.level = 4;
   engine.score = 640;
-  engine.ships = [1, 1];
+  engine.ships = 1;
   engine.queueReinforcement("ball_small");
-  engine.destroyObject(engine.rockets[0], "wall");
-  engine.update(PHYSICS_STEP);
-  assert.equal(engine.gameState, "running");
-  engine.destroyObject(engine.rockets[1], "hole");
+  engine.destroyObject(engine.ship, "wall");
   engine.update(PHYSICS_STEP);
   assert.equal(engine.gameState, "sectorLost");
-  assert.equal(engine.score, 440);
+  assert.equal(engine.score, 540);
   assert.equal(engine.pendingSpawns.length, 0);
   assert.equal(losses.length, 1);
-  assert.equal(losses[0].penalty, 200);
-  assert.equal(losses[0].score, 440);
-  assert.deepEqual(losses[0].ships, [0, 0]);
+  assert.equal(losses[0].penalty, 100);
+  assert.equal(losses[0].score, 540);
+  assert.equal(losses[0].ships, 0);
   assert.equal(sounds.at(-1), "gameOver");
   run(engine, 1);
   assert.equal(losses.length, 1); // The loss is charged once, and the arena stays frozen.
-  assert.equal(engine.score, 440);
+  assert.equal(engine.score, 540);
   engine.restartLevel();
   assert.equal(engine.gameState, "running");
   assert.equal(engine.level, 4);
-  assert.equal(engine.score, 440);
-  assert.deepEqual(engine.ships, [5, 5]);
-  assert.ok(engine.rockets.every((ship) => ship.live && ship.shield === START_SHIELD_SECONDS));
+  assert.equal(engine.score, 540);
+  assert.equal(engine.ships, 5);
+  assert.ok(engine.ship.live && engine.ship.shield === START_SHIELD_SECONDS);
   assert.equal(engine.balls.filter((ball) => ball.live).length, engine.sectorPlan.initialSmall + engine.sectorPlan.initialHeavy);
 });
 
 test("the sector-loss bill never takes the score below zero", () => {
-  for (const [score, crew, expected] of [[0, 1, 0], [60, 1, 0], [150, 2, 0], [250, 2, 50], [100, 1, 0]]) {
-    const { engine } = arena({ crew });
+  for (const [score, expected] of [[0, 0], [60, 0], [100, 0], [250, 150]]) {
+    const { engine } = arena();
     engine.score = score;
-    engine.ships = Array(crew).fill(1);
-    engine.rockets.forEach((ship) => engine.destroyObject(ship, "wall"));
+    engine.ships = 1;
+    engine.destroyObject(engine.ship, "wall");
     engine.checkGameState();
     assert.equal(engine.gameState, "sectorLost");
     assert.equal(engine.score, expected);
   }
 });
 
-test("clearing a sector pays 100 plus 20 for every ship left, including ships still arriving", () => {
-  for (const [crew, ships, arriving, bonus] of [[1, [5], [], 200], [1, [3], [], 160], [2, [0, 3], [1], 160], [3, [5, 5, 5], [], 400]]) {
-    const { engine } = arena({ crew });
+test("clearing a sector pays 100 plus 20 for every ship left, including a ship still arriving", () => {
+  for (const [ships, arriving, bonus] of [[5, false, 200], [3, false, 160], [3, true, 160]]) {
+    const { engine } = arena();
     const cleared = [];
     engine.on("levelComplete", (event) => cleared.push(event));
-    engine.ships = [...ships];
-    arriving.forEach((playerId) => engine.destroyObject(engine.rockets[playerId], "wall"));
-    ships.forEach((count, playerId) => { if (!count) engine.rockets[playerId].live = false; });
-    engine.ships = [...ships]; // Restore the counts the wrecks above just spent.
+    if (arriving) engine.destroyObject(engine.ship, "wall");
+    engine.ships = ships; // Restore the count the wreck above just spent.
     engine.balls.forEach((ball) => { ball.live = false; });
     engine.update(PHYSICS_STEP);
     assert.equal(engine.gameState, "levelComplete");
     assert.equal(engine.score, bonus);
-    const shipsLeft = ships.reduce((sum, count) => sum + count, 0);
     assert.deepEqual(
       { sectorBonus: cleared[0].sectorBonus, shipsLeft: cleared[0].shipsLeft, shipBonus: cleared[0].shipBonus },
-      { sectorBonus: 100, shipsLeft, shipBonus: shipsLeft * 20 },
+      { sectorBonus: 100, shipsLeft: ships, shipBonus: ships * 20 },
     );
   }
 });
 
 test("restarting by choice costs the loss bill and restores five ships and base stats", () => {
-  const { engine } = arena({ crew: 2 });
+  const { engine } = arena();
   engine.score = 450;
-  engine.ships = [2, 4];
-  engine.rockets[0].mass += 0.8;
-  engine.rockets[1].acceleration = 1.33;
-  assert.equal(engine.abandonSector(), 200);
-  assert.equal(engine.score, 250);
+  engine.ships = 2;
+  engine.ship.mass += 0.8;
+  engine.ship.acceleration = 1.33;
+  assert.equal(engine.abandonSector(), 100);
+  assert.equal(engine.score, 350);
   assert.equal(engine.gameState, "running");
-  assert.deepEqual(engine.ships, [5, 5]);
-  engine.rockets.forEach((ship) => {
-    close(ship.mass, getStartingShipMass(1));
-    assert.equal(ship.acceleration, 1.2);
-  });
+  assert.equal(engine.ships, 5);
+  close(engine.ship.mass, getStartingShipMass(1));
+  assert.equal(engine.ship.acceleration, 1.2);
   for (const state of ["paused", "levelComplete", "sectorLost", "menu"]) {
     engine.gameState = state;
-    engine.ships = [1, 1];
+    engine.ships = 1;
     assert.equal(engine.abandonSector(), 0);
-    assert.equal(engine.score, 250);
-    assert.deepEqual(engine.ships, [1, 1]);
+    assert.equal(engine.score, 350);
+    assert.equal(engine.ships, 1);
     assert.equal(engine.gameState, state);
   }
 });
 
 test("balls ignore a shielded ship until it thrusts, then hunt it at once", () => {
   const { engine, controls } = arena();
-  const [ship] = engine.rockets;
+  const ship = engine.ship;
   const ball = emptyField(engine);
   assert.equal(ship.shield, START_SHIELD_SECONDS);
-  assert.equal(selectKouleTarget(ball, engine.rockets), null);
+  assert.equal(selectKouleTarget(ship), null);
   run(engine, 1);
   close(ship.shield, START_SHIELD_SECONDS - 1, 1e-6);
-  assert.equal(selectKouleTarget(ball, engine.rockets), null);
+  assert.equal(selectKouleTarget(ship), null);
   // With no unshielded ship, balls fall back toward the center.
   const before = Math.hypot(ball.x - WORLD.width / 2, ball.y - WORLD.height / 2);
   run(engine, 0.5);
   assert.ok(Math.hypot(ball.x - WORLD.width / 2, ball.y - WORLD.height / 2) < before);
-  controls[0] = { up: true };
+  controls.held = { up: true };
   engine.update(PHYSICS_STEP);
   assert.equal(ship.shield, 0);
-  assert.equal(selectKouleTarget(ball, engine.rockets), ship);
-  controls[0] = {};
+  assert.equal(selectKouleTarget(ship), ship);
+  controls.held = {};
   run(engine, 1);
   assert.equal(ship.shield, 0); // Gone for good once dropped.
 });
@@ -236,15 +207,15 @@ test("an untouched shield runs out after four seconds at sector start and eight 
   const { engine } = arena();
   emptyField(engine);
   run(engine, 4 - 0.1);
-  assert.ok(engine.rockets[0].shield > 0);
+  assert.ok(engine.ship.shield > 0);
   run(engine, 0.2);
-  assert.equal(engine.rockets[0].shield, 0);
-  engine.destroyObject(engine.rockets[0], "hole");
+  assert.equal(engine.ship.shield, 0);
+  engine.destroyObject(engine.ship, "hole");
   run(engine, SPAWN_WARNING_SECONDS + PHYSICS_STEP);
   run(engine, 8 - 0.1);
-  assert.ok(engine.rockets[0].shield > 0);
+  assert.ok(engine.ship.shield > 0);
   run(engine, 0.2);
-  assert.equal(engine.rockets[0].shield, 0);
+  assert.equal(engine.ship.shield, 0);
 });
 
 test("only engine thrust drops the shield: turning and braking keep it", () => {
@@ -256,9 +227,9 @@ test("only engine thrust drops the shield: turning and braking keep it", () => {
   ]) {
     const { engine, controls } = arena({ controlMode: mode });
     emptyField(engine);
-    controls[0] = keys;
+    controls.held = keys;
     engine.update(PHYSICS_STEP);
-    assert.equal(engine.rockets[0].shield > 0, kept, `${mode} ${JSON.stringify(keys)}`);
+    assert.equal(engine.ship.shield > 0, kept, `${mode} ${JSON.stringify(keys)}`);
   }
 });
 
@@ -267,7 +238,7 @@ test("a shielded ship holds still when bumped and the ball takes the whole bump"
   for (const shield of [START_SHIELD_SECONDS, 0]) {
     const { engine } = arena();
     emptyField(engine);
-    const ship = engine.rockets[0];
+    const ship = engine.ship;
     Object.assign(ship, { x: 480, y: 360, vx: 0, vy: 0, rotation: Math.PI / 2, shield });
     const ball = engine.createGameObject({ type: "ball_small", x: 480 + 20, y: 360 });
     engine.handleCollision(ship, ball);
@@ -284,7 +255,8 @@ test("a shielded ship holds still when bumped and the ball takes the whole bump"
 test("a shield does not protect against walls or holes, and still collects letters", () => {
   const { engine } = arena();
   emptyField(engine);
-  const ship = engine.rockets[0];
+  // Keep the hole off the remaining ball's path to the center.
+  const ship = Object.assign(engine.ship, { x: 800, y: 150 });
   const letter = engine.createGameObject({ type: "ball_small", upgrade: "M", x: ship.x + 12, y: ship.y });
   engine.handleCollision(ship, letter);
   assert.equal(letter.upgrade, null);
@@ -293,24 +265,25 @@ test("a shield does not protect against walls or holes, and still collects lette
   const hole = engine.createGameObject({ type: "hole", x: ship.x, y: ship.y + 20 });
   engine.handleCollision(ship, hole);
   assert.equal(ship.live, false);
-  assert.deepEqual(engine.ships, [4]);
+  assert.equal(engine.ships, 4);
   run(engine, SPAWN_WARNING_SECONDS + PHYSICS_STEP);
-  const next = engine.rockets[0];
-  Object.assign(next, { x: next.radius, vx: -1 });
+  const next = engine.ship;
+  // Whatever its heading, the hull now reaches the wall.
+  Object.assign(next, { x: 2, vx: -1 });
   engine.update(PHYSICS_STEP);
   assert.equal(next.live, false);
-  assert.deepEqual(engine.ships, [3]);
+  assert.equal(engine.ships, 3);
 });
 
 test("an arriving ship lands even when a ball drifts onto its ring, and shoves the ball off", () => {
   const { engine } = arena();
   emptyField(engine);
-  engine.destroyObject(engine.rockets[0], "wall");
+  engine.destroyObject(engine.ship, "wall");
   const [ring] = shipArrivals(engine);
   run(engine, SPAWN_WARNING_SECONDS - 0.05);
   const intruder = engine.createGameObject({ type: "ball_small", x: ring.x + 10, y: ring.y });
   run(engine, 0.1);
-  const ship = engine.rockets[0];
+  const ship = engine.ship;
   assert.equal(ship.live, true);
   close(ship.x, ring.x, 1e-9);
   close(ship.y, ring.y, 1e-9);
@@ -320,15 +293,15 @@ test("an arriving ship lands even when a ball drifts onto its ring, and shoves t
   assert.ok(engine.distance(ship, intruder) > 10);
 });
 
-test("flips pressed while a pilot waits for a ship are dropped before it arrives", () => {
+test("flips pressed while waiting for a ship are dropped before it arrives", () => {
   const { engine, flips } = arena({ controlMode: "rotate" });
   emptyField(engine);
-  engine.destroyObject(engine.rockets[0], "wall");
-  flips[0] = 3;
+  engine.destroyObject(engine.ship, "wall");
+  flips.count = 3;
   run(engine, SPAWN_WARNING_SECONDS / 2);
-  assert.equal(flips[0], 0);
+  assert.equal(flips.count, 0);
   run(engine, SPAWN_WARNING_SECONDS / 2 + PHYSICS_STEP);
-  const ship = engine.rockets[0];
+  const ship = engine.ship;
   const heading = ship.rotation;
   engine.update(PHYSICS_STEP);
   close(ship.rotation, heading, 1e-9); // No queued half-turn fired on arrival.
@@ -336,9 +309,9 @@ test("flips pressed while a pilot waits for a ship are dropped before it arrives
 });
 
 test("only ball rings count toward the balls left", () => {
-  const { engine } = arena({ crew: 2 });
+  const { engine } = arena();
   const live = engine.balls.filter((ball) => ball.live).length;
-  engine.destroyObject(engine.rockets[0], "wall");
+  engine.destroyObject(engine.ship, "wall");
   engine.queueReinforcement("hole");
   assert.equal(engine.snapshot().remainingBalls, live);
   engine.queueReinforcement("ball_large");

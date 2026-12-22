@@ -9,8 +9,9 @@ const BASE_CRUISE_SPEED = 120 * WORLD_SCALE;
 const ORIGINAL_BUMP_SPEED = 20 * 25 * WORLD_SCALE / 0.8;
 
 function fixture(controlMode) {
-  const controls = {};
-  const input = { resetKeys() {}, getPlayerControls(id) { return controls[id] || {}; } };
+  // Tests steer by setting controls.held.
+  const controls = { held: {} };
+  const input = { resetKeys() {}, getControls() { return controls.held; } };
   let seed = 42;
   const random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; };
   const engine = new GameEngine(input, { playSound() {} }, random);
@@ -21,7 +22,7 @@ function fixture(controlMode) {
 function emptyArena(engine) {
   engine.clearGame();
   engine.gameState = "running";
-  const rocket = engine.createGameObject({ type: "rocket", playerId: 0, x: 150, y: 350 });
+  const rocket = engine.createGameObject({ type: "rocket", x: 150, y: 350 });
   engine.createGameObject({ type: "ball_small", x: 550, y: 400 });
   return rocket;
 }
@@ -30,18 +31,16 @@ function close(actual, expected, tolerance = 1e-8) {
   assert.ok(Math.abs(actual - expected) < tolerance, `${actual} should equal ${expected}`);
 }
 
-test("each supported crew spawns clear of hazards, balls, and walls", () => {
-  for (let count = 1; count <= 5; count++) {
+test("the ship spawns clear of balls and walls", () => {
+  for (let run = 0; run < 5; run++) {
     const { engine } = fixture();
-    engine.startGame({ playerCount: count });
-    assert.equal(engine.rockets.length, count);
-    assert.equal(engine.balls.length, 3 + count);
+    for (let skip = 0; skip < run; skip++) engine.random();
+    engine.startGame();
+    assert.equal(engine.objects.filter((obj) => obj.type === "rocket").length, 1);
+    assert.equal(engine.ship.type, "rocket");
+    assert.equal(engine.balls.length, 4);
     assert.equal(engine.holes.length, 0);
     assert.ok(engine.balls.every((ball) => ball.type === "ball_small"));
-    for (const rocket of engine.rockets) {
-      assert.equal(rocket.playerId, engine.rockets.indexOf(rocket));
-      assert.ok(engine.holes.every((hole) => engine.distance(rocket, hole) > 185));
-    }
     for (const obj of engine.objects) {
       assert.ok(obj.x > obj.radius && obj.x < WORLD.width - obj.radius);
       assert.ok(obj.y > obj.radius && obj.y < WORLD.height - obj.radius);
@@ -55,12 +54,12 @@ test("each supported crew spawns clear of hazards, balls, and walls", () => {
 test("frame rate does not change thrust, position, or rotation", () => {
   const a = fixture("rotate");
   const rocketA = emptyArena(a.engine);
-  a.controls[0] = { up: true, right: true };
+  a.controls.held = { up: true, right: true };
   for (let i = 0; i < 120; i++) a.engine.update(1 / 120);
   for (const fps of [1, 2, 5, 10, 60, 144]) {
     const b = fixture("rotate");
     const rocketB = emptyArena(b.engine);
-    b.controls[0] = { up: true, right: true };
+    b.controls.held = { up: true, right: true };
     for (let i = 0; i < fps; i++) b.engine.update(1 / fps);
     close(rocketB.rotation, 250 * Math.PI / 180);
     for (const key of ["x", "y", "vx", "vy", "rotation"]) close(rocketA[key], rocketB[key]);
@@ -72,7 +71,7 @@ test("forward thrust follows heading and has the same acceleration at any mass",
   const rocket = emptyArena(engine);
   rocket.rotation = Math.PI / 2;
   rocket.mass = 20;
-  controls[0] = { up: true };
+  controls.held = { up: true };
   engine.processInput(1);
   close(rocket.fx / rocket.mass, BASE_CRUISE_SPEED * -Math.log(0.8) * 25);
   close(rocket.fy, 0);
@@ -86,13 +85,13 @@ test("left and right rotate without thrust or strafing", () => {
   const { engine, controls } = fixture("rotate");
   const rocket = emptyArena(engine);
   rocket.rotation = 1;
-  controls[0] = { left: true };
+  controls.held = { left: true };
   engine.processInput(1 / 25);
   close(rocket.rotation, 1 - Math.PI / 18);
   close(rocket.fx, 0);
   close(rocket.fy, 0);
   assert.equal(rocket.thrusting, false);
-  controls[0] = { right: true };
+  controls.held = { right: true };
   engine.processInput(1 / 25);
   close(rocket.rotation, 1);
   close(rocket.fx, 0);
@@ -103,17 +102,17 @@ test("down flips once while held, thrusts backward, and flips again on the next 
   const { engine, controls } = fixture("rotate");
   const rocket = emptyArena(engine);
   rocket.vx = 2;
-  controls[0] = { down: true };
+  controls.held = { down: true };
   for (let i = 0; i < 10; i++) engine.processInput(0.5);
   close(rocket.rotation, Math.PI);
   close(rocket.fx, 0);
   close(rocket.fy / rocket.mass, BASE_CRUISE_SPEED * -Math.log(0.8) * 25);
   close(rocket.vx, 2); // Flipping preserves existing momentum.
   assert.equal(rocket.thrusting, true);
-  controls[0] = {};
+  controls.held = {};
   engine.processInput(0.5);
   close(rocket.fy, 0);
-  controls[0] = { down: true };
+  controls.held = { down: true };
   engine.processInput(0.5);
   close(rocket.rotation, 0);
   close(rocket.fy / rocket.mass, -BASE_CRUISE_SPEED * -Math.log(0.8) * 25);
@@ -122,7 +121,7 @@ test("down flips once while held, thrusts backward, and flips again on the next 
 test("a reverse press after pause still flips the ship", () => {
   const { engine, controls } = fixture("rotate");
   const rocket = emptyArena(engine);
-  controls[0] = { down: true };
+  controls.held = { down: true };
   engine.processInput(0.5);
   engine.pause();
   engine.resume();
@@ -141,7 +140,7 @@ test("direct steering is the default: each key or diagonal points the ship that 
     assert.equal(engine.controlMode, "direct");
     const rocket = emptyArena(engine);
     rocket.rotation = 2; // Any previous heading is replaced at once.
-    controls[0] = keys;
+    controls.held = keys;
     engine.processInput(1 / 25);
     close(rocket.rotation, eighths * Math.PI / 4);
     close(rocket.fx / rocket.mass, Math.sin(eighths * Math.PI / 4) * thrust);
@@ -153,18 +152,18 @@ test("direct steering is the default: each key or diagonal points the ship that 
 test("direct steering keeps the last heading on release, and opposing keys cancel", () => {
   const { engine, controls } = fixture();
   const rocket = emptyArena(engine);
-  controls[0] = { right: true };
+  controls.held = { right: true };
   engine.processInput(1 / 25);
   close(rocket.rotation, Math.PI / 2);
   for (const keys of [{}, { left: true, right: true }, { up: true, down: true }, { up: true, down: true, left: true, right: true }]) {
-    controls[0] = keys;
+    controls.held = keys;
     engine.processInput(1 / 25);
     close(rocket.rotation, Math.PI / 2);
     assert.equal(rocket.thrusting, false);
     close(rocket.fx, 0);
     close(rocket.fy, 0);
   }
-  controls[0] = { up: true, down: true, left: true };
+  controls.held = { up: true, down: true, left: true };
   engine.processInput(1 / 25);
   close(rocket.rotation, Math.PI * 1.5);
   assert.equal(rocket.thrusting, true);
@@ -173,11 +172,11 @@ test("direct steering keeps the last heading on release, and opposing keys cance
 test("direct steering reverses instantly and matches the original keyboard movement trace", () => {
   for (const steps of [[1 / 25], [0.01, 0.01, 0.01, 0.01], [0.001, 0.039]]) {
     const { engine, controls } = fixture();
-    const rocket = engine.createGameObject({ type: "rocket", playerId: 0, x: 480, y: 360 });
+    const rocket = engine.createGameObject({ type: "rocket", x: 480, y: 360 });
     let originalX = rocket.x;
     let originalVelocity = 0;
     for (const [thrust, ticks] of [[1, 12], [-1, 9], [0, 6], [1, 8]]) {
-      controls[0] = thrust > 0 ? { right: true } : thrust < 0 ? { left: true } : {};
+      controls.held = thrust > 0 ? { right: true } : thrust < 0 ? { left: true } : {};
       for (let tick = 0; tick < ticks; tick++) {
         // Source keyboard mode: rotation snaps to the key's direction, then accel().
         originalVelocity += thrust * 1.2;
@@ -198,37 +197,37 @@ test("direct steering reverses instantly and matches the original keyboard movem
 test("frame rate does not change direct-steering movement", () => {
   const a = fixture();
   const rocketA = emptyArena(a.engine);
-  a.controls[0] = { up: true, right: true };
+  a.controls.held = { up: true, right: true };
   for (let i = 0; i < 120; i++) a.engine.update(1 / 120);
   for (const fps of [1, 2, 5, 10, 60, 144]) {
     const b = fixture();
     const rocketB = emptyArena(b.engine);
-    b.controls[0] = { up: true, right: true };
+    b.controls.held = { up: true, right: true };
     for (let i = 0; i < fps; i++) b.engine.update(1 / fps);
     for (const key of ["x", "y", "vx", "vy", "rotation"]) close(rocketA[key], rocketB[key]);
   }
 });
 
 test("down presses made while steering directly never flip the ship after switching to rotate", () => {
-  const controls = {};
-  const reversePresses = [0];
+  const controls = { held: {} };
+  let reversePresses = 0;
   const input = {
     resetKeys() {},
-    getPlayerControls(id) { return controls[id] || {}; },
-    consumeReversePresses(id) { const count = reversePresses[id] || 0; reversePresses[id] = 0; return count; },
+    getControls() { return controls.held; },
+    consumeReversePresses() { const count = reversePresses; reversePresses = 0; return count; },
   };
   const engine = new GameEngine(input, null, () => 0.5);
-  const rocket = engine.createGameObject({ type: "rocket", playerId: 0, x: 480, y: 360 });
-  controls[0] = { down: true };
-  reversePresses[0] = 1;
+  const rocket = engine.createGameObject({ type: "rocket", x: 480, y: 360 });
+  controls.held = { down: true };
+  reversePresses = 1;
   engine.processInput(1 / 25);
   close(rocket.rotation, Math.PI);
   engine.setControlMode("rotate");
-  controls[0] = {};
+  controls.held = {};
   engine.processInput(1 / 25);
   close(rocket.rotation, Math.PI);
-  controls[0] = { down: true };
-  reversePresses[0] = 1;
+  controls.held = { down: true };
+  reversePresses = 1;
   engine.processInput(1 / 25);
   close(rocket.rotation, 0);
 });
@@ -238,9 +237,9 @@ test("unknown control modes fall back to direct steering", () => {
   assert.equal(engine.controlMode, "rotate");
   engine.setControlMode("joystick");
   assert.equal(engine.controlMode, "direct");
-  engine.startGame({ playerCount: 1 });
+  engine.startGame();
   engine.setControlMode("rotate");
-  engine.startGame({ playerCount: 2 });
+  engine.startGame();
   assert.equal(engine.controlMode, "rotate"); // A setting, not mission state.
 });
 
@@ -248,7 +247,7 @@ test("braking slows momentum and pause freezes the simulation", () => {
   const { engine, controls } = fixture();
   const rocket = emptyArena(engine);
   rocket.vx = 5;
-  controls[0] = { brake: true };
+  controls.held = { brake: true };
   engine.update(1 / 60);
   assert.ok(rocket.vx < 4.8);
   const x = rocket.x;
@@ -276,7 +275,7 @@ test("thrust matches the original Medium 40 ms velocity increment and scaled cru
   const rocket = emptyArena(engine);
   rocket.rotation = Math.PI / 2;
   const startX = rocket.x;
-  controls[0] = { up: true };
+  controls.held = { up: true };
   engine.processInput(1 / 25);
   engine.updatePhysics(1 / 25);
   close(rocket.vx, 24 * WORLD_SCALE); // 1.2 * 0.8 velocity/tick * 25 Hz, scaled to arena width.
@@ -291,12 +290,12 @@ test("thrust matches the original Medium 40 ms velocity increment and scaled cru
 test("thrust, release, and reverse traces match the original 25 Hz movement loop", () => {
   for (const steps of [[1 / 25], [0.01, 0.01, 0.01, 0.01], [0.001, 0.039]]) {
     const { engine, controls } = fixture("rotate");
-    const rocket = engine.createGameObject({ type: "rocket", playerId: 0, x: 480, y: 360 });
+    const rocket = engine.createGameObject({ type: "rocket", x: 480, y: 360 });
     let originalX = rocket.x;
     let originalVelocity = 0;
     for (const [thrust, ticks] of [[1, 12], [0, 7], [-1, 9], [0, 6], [1, 8]]) {
       rocket.rotation = thrust < 0 ? Math.PI * 1.5 : Math.PI / 2;
-      controls[0] = { up: thrust !== 0 };
+      controls.held = { up: thrust !== 0 };
       for (let tick = 0; tick < ticks; tick++) {
         // Independent source reference: accel(), update_forces(), move_objects().
         originalVelocity += thrust * 1.2;
@@ -318,8 +317,8 @@ test("initial thrust movement matches the source with acceleration upgrades at a
   for (const mass of [4, 12]) {
     for (const acceleration of [1.2, 1.33, 1.46, 2.5]) {
       const { engine, controls } = fixture("rotate");
-      const rocket = engine.createGameObject({ type: "rocket", playerId: 0, x: 480, y: 360, mass, acceleration, rotation: Math.PI / 2 });
-      controls[0] = { up: true };
+      const rocket = engine.createGameObject({ type: "rocket", x: 480, y: 360, mass, acceleration, rotation: Math.PI / 2 });
+      controls.held = { up: true };
       engine.processInput(1 / 25);
       engine.updatePhysics(1 / 25);
       close(rocket.x - 480, acceleration * 0.8 * WORLD_SCALE);
@@ -333,7 +332,7 @@ test("turning is 250 degrees/second and does not redirect existing momentum", ()
   const rocket = emptyArena(engine);
   rocket.vx = 100;
   rocket.vy = 20;
-  controls[0] = { right: true };
+  controls.held = { right: true };
   engine.processInput(1 / 25);
   close(rocket.rotation, Math.PI / 18);
   engine.updatePhysics(1 / 25);
@@ -354,7 +353,7 @@ test("motion does not change when collision detection subdivides a step", () => 
   const b = fixture();
   const rocketA = emptyArena(a.engine);
   const rocketB = emptyArena(b.engine);
-  a.controls[0] = b.controls[0] = { up: true };
+  a.controls.held = b.controls.held = { up: true };
   rocketA.vx = rocketB.vx = 600;
   a.engine.processInput(PHYSICS_STEP);
   a.engine.updatePhysics(PHYSICS_STEP);
@@ -378,18 +377,17 @@ test("ordinary holes do not attract ships or balls", () => {
   assert.equal(hole.y, 350);
 });
 
-test("both ball sizes chase the nearest living ship, ignoring dead ships", () => {
+test("both ball sizes chase the living ship, and head for the center once it is wrecked", () => {
   for (const type of ["ball_small", "ball_large"]) {
     const { engine } = fixture();
-    emptyArena(engine);
-    const near = engine.createGameObject({ type: "rocket", playerId: 1, x: 550, y: 350 });
-    const ball = engine.createGameObject({ type, x: 500, y: 350 });
+    const ship = engine.createGameObject({ type: "rocket", x: 700, y: WORLD.height / 2 });
+    const ball = engine.createGameObject({ type, x: 600, y: WORLD.height / 2 });
     engine.updatePhysics(1 / 25);
     close(ball.vx, 24 * WORLD_SCALE);
-    near.live = false;
+    ship.live = false;
     ball.vx = ball.vy = 0;
     engine.updatePhysics(1 / 25);
-    assert.ok(ball.vx < 0);
+    close(ball.vx, -24 * WORLD_SCALE);
     close(ball.vy, 0);
   }
 });
@@ -432,7 +430,7 @@ test("walls award 5/10 points and destroy the whole collision radius", () => {
 test("collisions apply original mass-ratio repulsion without transferring mass", () => {
   for (const speed of [0, 100]) {
     const { engine } = fixture();
-    const ship = engine.createGameObject({ type: "rocket", playerId: 0, x: 100, y: 100, vx: speed, rotation: Math.PI / 2 });
+    const ship = engine.createGameObject({ type: "rocket", x: 100, y: 100, vx: speed, rotation: Math.PI / 2 });
     const ball = engine.createGameObject({ type: "ball_small", x: 100 + 20 * WORLD_SCALE, y: 100 });
     engine.handleCollision(ship, ball);
     close(ship.mass, 4);
@@ -445,8 +443,9 @@ test("collisions apply original mass-ratio repulsion without transferring mass",
 
 test("a bump coasts the same distance as the original 25 Hz geometric decay", () => {
   const { engine } = fixture();
-  const a = engine.createGameObject({ type: "rocket", playerId: 0, x: 280, y: 230 });
-  const b = engine.createGameObject({ type: "rocket", playerId: 1, x: 300, y: 230 });
+  // Inspectors have equal masses and never move on their own.
+  const a = engine.createGameObject({ type: "inspector", x: 280, y: 230 });
+  const b = engine.createGameObject({ type: "inspector", x: 300, y: 230 });
   engine.handleCollision(a, b);
   const starts = [a.x, b.x];
   engine.updatePhysics(1);
@@ -463,7 +462,7 @@ test("opening mass assistance enables a knockout from the scaled original 90-uni
     engine.random = () => 0.999; // Keep drops from obscuring the knockout.
     const mass = assisted ? getStartingShipMass(1) : 4;
     const ship = engine.createGameObject({
-      type: "rocket", playerId: 0, x: WORLD.width - 110 * WORLD_SCALE, y: WORLD.height / 2,
+      type: "rocket", x: WORLD.width - 110 * WORLD_SCALE, y: WORLD.height / 2,
       mass, baseMass: mass, vx: BASE_CRUISE_SPEED, rotation: Math.PI / 2,
     });
     const ball = engine.createGameObject({
@@ -499,26 +498,24 @@ test("a fast ball cannot tunnel through a black hole", () => {
   assert.equal(engine.score, 10);
 });
 
-test("level progression awards a single bonus and starts each pilot with base stats and five ships", () => {
+test("level progression awards a single bonus and starts the next sector with base stats and five ships", () => {
   const { engine } = fixture();
-  engine.startGame({ playerCount: 2 });
-  engine.rockets[0].mass += 1.6;
-  engine.rockets[1].mass += 3.2;
-  engine.rockets[0].acceleration = 1.46;
-  engine.rockets[1].acceleration = 1.33;
-  engine.ships = [2, 5];
+  engine.startGame();
+  engine.ship.mass += 1.6;
+  engine.ship.acceleration = 1.46;
+  engine.ships = 2;
   engine.score = 425;
   engine.balls.forEach((ball) => { ball.live = false; });
   engine.update(PHYSICS_STEP);
   assert.equal(engine.gameState, "levelComplete");
-  assert.equal(engine.score, 425 + 100 + 7 * 20);
+  assert.equal(engine.score, 425 + 100 + 2 * 20);
   engine.update(0.1);
-  assert.equal(engine.score, 665);
+  assert.equal(engine.score, 565);
   engine.nextLevel();
   assert.equal(engine.level, 2);
-  assert.equal(engine.score, 665);
-  assert.deepEqual(engine.ships, [5, 5]);
-  engine.rockets.forEach((rocket) => close(rocket.mass, getStartingShipMass(2)));
-  assert.deepEqual(engine.rockets.map((rocket) => rocket.acceleration), [1.2, 1.2]);
+  assert.equal(engine.score, 565);
+  assert.equal(engine.ships, 5);
+  close(engine.ship.mass, getStartingShipMass(2));
+  assert.equal(engine.ship.acceleration, 1.2);
 });
 
