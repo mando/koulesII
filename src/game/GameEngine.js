@@ -79,6 +79,10 @@ export const START_SHIELD_SECONDS = 100 / 25;
 export const ARRIVAL_SHIELD_SECONDS = 200 / 25;
 // Koules pays a point for every tick the ship touches something.
 const BUMP_POINTS = 1;
+// Bumps make a sound only above this closing speed (arena units per second),
+// scaled to full strength at BUMP_LOUD_SPEED, so a steady push stays quiet.
+const BUMP_SOUND_SPEED = 25;
+const BUMP_LOUD_SPEED = 240;
 const SHIP_START_CLEARANCE = 150;
 // koules.h radii (ROCKET 14, BALL 8, BBALL 16, HOLE and EHOLE 12, INSPECTOR 14,
 // LUNATIC 5, APPLE 32), scaled with the arena so objects fill it as densely as
@@ -161,8 +165,8 @@ export class GameEngine {
     this.listeners.get(name)?.forEach((listener) => listener(data));
   }
 
-  playSound(name) {
-    this.audioManager?.playSound(name);
+  playSound(name, data) {
+    this.audioManager?.playSound(name, data);
   }
 
   // Balls, lunatics, inspectors, and the Applepolisher: everything a sector
@@ -192,7 +196,6 @@ export class GameEngine {
     this.score = 0;
     this.initLevel();
     this.gameState = "running";
-    this.playSound("gameStart");
     this.notify();
   }
 
@@ -285,6 +288,7 @@ export class GameEngine {
     if (!position) throw new Error("Unable to find a safe ship arrival position.");
     const spawn = { id: this.nextSpawnId++, type: "rocket", ...position, remaining: SPAWN_WARNING_SECONDS };
     this.pendingSpawns.push(spawn);
+    this.playSound("shipWarn", { x: spawn.x });
     return spawn;
   }
 
@@ -307,6 +311,7 @@ export class GameEngine {
       }
       if (distance > bestDistance) { bestDistance = distance; ship.rotation = heading; }
     }
+    this.playSound("shipArrive", { x });
     this.emit("shipArrived", { ships: this.ships });
     return ship;
   }
@@ -404,6 +409,7 @@ export class GameEngine {
     if (!position) return null;
     const spawn = { id: this.nextSpawnId++, type, ...position, remaining: SPAWN_WARNING_SECONDS };
     this.pendingSpawns.push(spawn);
+    this.playSound("warn", { type, x: spawn.x });
     return spawn;
   }
 
@@ -424,7 +430,10 @@ export class GameEngine {
       if (spawn.type === "rocket") this.landShip(spawn);
       // The ship or a ball may have entered the warning ring. Cancel that arrival
       // instead of materializing an enemy on top of an existing object.
-      else if (this.canSpawnAt(spawn, spawn.type, 4)) this.createGameObject({ type: spawn.type, x: spawn.x, y: spawn.y });
+      else if (this.canSpawnAt(spawn, spawn.type, 4)) {
+        this.createGameObject({ type: spawn.type, x: spawn.x, y: spawn.y });
+        this.playSound("arrive", { type: spawn.type, x: spawn.x });
+      }
       changed = true;
     }
     this.spawnAccumulator += seconds;
@@ -495,6 +504,7 @@ export class GameEngine {
     ship.fy = -cos * forward * thrust;
     ship.thrusting = forward !== 0;
     // Thrust drops the shield at once, as accel() cleared the source's timer.
+    if (ship.thrusting && ship.shield > 0) this.playSound("shieldDrop", { x: ship.x });
     ship.shield = ship.thrusting ? 0 : Math.max(0, ship.shield - seconds);
     if (controls.brake) {
       ship.vx *= Math.pow(0.95, seconds * 60);
@@ -619,6 +629,8 @@ export class GameEngine {
       if (hole.type === "magnet") this.destroyObject(hole, "collapse");
       return;
     }
+    // How fast the pair closes, before the bump changes it, sets the sound's strength.
+    const closing = Math.abs((b.vx - a.vx) * contact.nx + (b.vy - a.vy) * contact.ny);
     // A ship collects a letter ball on contact, then bumps it like any Koule.
     const ship = a.type === "rocket" ? a : b.type === "rocket" ? b : null;
     const ball = ship === a ? b : a;
@@ -627,7 +639,10 @@ export class GameEngine {
     if (newTick) this.steal(ship, ball);
     if (ship && ball.upgrade) this.collectLetter(ship, ball);
     if (newTick && ball.type === "ball_small" && this.sectorPlan.spitOdds &&
-      Math.floor(this.random() * this.sectorPlan.spitOdds) === 0) ball.tether = ship.id;
+      Math.floor(this.random() * this.sectorPlan.spitOdds) === 0) {
+      ball.tether = ship.id;
+      this.playSound("tether", { x: ball.x });
+    }
     const { nx, ny, overlap } = contact;
     // A shielded ship holds its position: the other object takes the whole
     // separation, and the ship keeps no velocity from the bump. An inspector
@@ -668,7 +683,11 @@ export class GameEngine {
     for (const ship of [a, b]) {
       if (ship.shield > 0) { ship.vx = 0; ship.vy = 0; }
     }
-    this.playSound("collision");
+    if (closing >= BUMP_SOUND_SPEED) {
+      // Ship hits get the punchy bump; Koules knocking together, a quieter knock.
+      const other = ship ? ball : a.mass >= b.mass ? a : b;
+      this.playSound(ship ? "bump" : "knock", { x: (a.x + b.x) / 2, strength: closing / BUMP_LOUD_SPEED, other: other.type });
+    }
   }
 
   lunaticBump(lunatic, other, normal) {
@@ -693,7 +712,7 @@ export class GameEngine {
     ship.mass += victim.mass - TYPES.ball_small.mass;
     victim.mass = TYPES.ball_small.mass;
     ship.thief = false;
-    this.playSound("theft");
+    this.playSound("steal", { x: ship.x });
     this.emitShip("theft");
   }
 
@@ -722,7 +741,7 @@ export class GameEngine {
     } else ship.thief = true;
     ball.upgrade = null; // Back to an ordinary Koule, which can drop another letter later.
     this.addScore(LETTER_POINTS[upgrade]);
-    this.playSound(upgrade === "T" ? "theft" : "powerUp");
+    this.playSound("letter", { letter: upgrade, x: ball.x });
     this.emit("effect", { kind: "spark", x: ball.x, y: ball.y, color: LETTER_COLORS[upgrade] });
     this.emitShip("upgradeCollected", { upgrade });
   }
@@ -759,7 +778,8 @@ export class GameEngine {
 
   destroyObject(obj, cause) {
     if (!obj.live) return;
-    const points = (KILL_POINTS[obj.type] ?? 0) * (cause === "hole" ? 2 : 1);
+    const { type } = obj;
+    const points = (KILL_POINTS[type] ?? 0) * (cause === "hole" ? 2 : 1);
     const impact = { x: obj.x, y: obj.y, radius: obj.radius };
     const color = obj.type === "rocket" ? SHIP_COLOR :
       LETTER_COLORS[obj.upgrade] ?? EXPLOSION_COLORS[obj.type];
@@ -775,8 +795,9 @@ export class GameEngine {
     if (letter) this.makeLetterBall(obj, letter);
     else obj.live = false;
     if (points) this.addScore(points);
-    this.playSound(obj.type === "rocket" || obj.type === "apple" ? "rocketDeath" :
-      cause === "hole" ? "ballInHole" : "objectDeath");
+    this.playSound(type === "rocket" ? "shipExplode" : type === "apple" ? "appleExplode" :
+      cause === "hole" ? "swallow" : cause === "collapse" ? "collapse" : letter ? "letterReturn" : "wallKill",
+    { type, letter, x: impact.x });
     // The source explodes whatever dies, but a Koule turning into a letter
     // survives: it only flashes in its new color as it bounces back.
     this.emit("effect", letter && !caughtThief ?
@@ -799,7 +820,6 @@ export class GameEngine {
       this.gameState = "sectorLost";
       this.pendingSpawns = [];
       const penalty = this.chargeSectorLoss();
-      this.playSound("gameOver");
       this.emit("sectorLost", { ...this.snapshot(), penalty });
       this.notify();
     } else if (this.sectorPlan.finale ? !this.objects.some((obj) => obj.live && obj.type === "apple") :
@@ -811,7 +831,6 @@ export class GameEngine {
       const shipsLeft = this.ships;
       const shipBonus = shipsLeft * SHIP_BONUS;
       this.addScore(SECTOR_CLEAR_BONUS + shipBonus);
-      this.playSound("levelComplete");
       this.emit(final ? "missionComplete" : "levelComplete",
         { ...this.snapshot(), sectorBonus: SECTOR_CLEAR_BONUS, shipsLeft, shipBonus });
     }

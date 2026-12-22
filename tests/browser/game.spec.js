@@ -25,7 +25,7 @@ test("renders Three.js meshes and navigates controls", async ({ page }) => {
   expect(await page.evaluate(() => window.koulesGame.view.renderer.isWebGLRenderer)).toBe(true);
   await expect(page.locator("canvas")).toBeVisible();
   await expect(page.locator("#main-menu")).not.toContainText(/upgrade|more mass|more thrust/i);
-  await expect(page.locator("#control-mode")).toHaveValue("direct");
+  await expect(page.getByRole("radio", { name: "Direct — point" })).toBeChecked();
   await expect(page.locator("#controls-info")).toContainText("Steer + thrust");
   await page.getByRole("button", { name: "Flight manual / controls" }).click();
   await expect(page.getByRole("heading", { name: "Stay in control." })).toBeVisible();
@@ -69,7 +69,7 @@ test("thrust, steering, braking, pause, restart, debug, and mute work", async ({
 });
 
 test("rotate steering: arrows turn without strafing and down flips only once per press", async ({ page }) => {
-  await page.locator("#control-mode").selectOption("rotate");
+  await page.getByRole("radio", { name: "Rotate — turn" }).check();
   await expect(page.locator("#controls-info")).toContainText("Flip + thrust");
   await page.getByRole("button", { name: "Launch mission" }).click();
   await page.evaluate(() => {
@@ -116,7 +116,7 @@ test("rotate steering: arrows turn without strafing and down flips only once per
 });
 
 test("direct steering points the ship at once, and the menu switches steering mid-mission", async ({ page }) => {
-  await expect(page.locator("#control-mode")).toHaveValue("direct");
+  await expect(page.getByRole("radio", { name: "Direct — point" })).toBeChecked();
   await page.getByRole("button", { name: "Launch mission" }).click();
   await expect(page.locator("#controls-info")).toContainText("Steer + thrust");
   await page.evaluate(() => {
@@ -153,7 +153,7 @@ test("direct steering points the ship at once, and the menu switches steering mi
     game.pauseGame();
   });
   await expect(page.getByRole("button", { name: "Resume flight" })).toBeVisible();
-  await page.locator("#control-mode").selectOption("rotate");
+  await page.getByRole("radio", { name: "Rotate — turn" }).check();
   await expect(page.locator("#controls-info")).toContainText("Flip + thrust");
   expect(await page.evaluate(() => window.koulesGame.gameEngine.controlMode)).toBe("rotate");
   await page.getByRole("button", { name: "Resume flight" }).click();
@@ -564,9 +564,12 @@ test("replaying a crawl preserves a paused mission and pauses its animation on b
 
 test("the furthest sector is saved, and the menu can start any sector up to it", async ({ page }) => {
   const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("koulesII.progress")));
-  const picker = page.locator("#start-sector");
+  const stepper = page.locator("#start-sector");
+  const sector = page.getByRole("spinbutton", { name: "Starting sector" });
+  const earlier = page.getByRole("button", { name: "Earlier sector" });
+  const later = page.getByRole("button", { name: "Later sector" });
   // A first mission has nothing to choose.
-  await expect(picker).toBeHidden();
+  await expect(stepper).toBeHidden();
   await page.getByRole("button", { name: "Launch mission" }).click();
   expect(await saved()).toEqual({ maxSector: 1, lastSector: 1 });
   // Clearing a sector earns the next one, even when the pilot stops there.
@@ -577,20 +580,31 @@ test("the furthest sector is saved, and the menu can start any sector up to it",
   });
   expect(await saved()).toEqual({ maxSector: 2, lastSector: 2 });
   await page.locator("#level-complete").getByRole("button", { name: "Main menu" }).click();
-  await expect(picker).toBeVisible();
-  await expect(picker.locator("option")).toHaveText(["Sector 1", "Sector 2"]);
-  await expect(picker).toHaveValue("2");
+  await expect(stepper).toBeVisible();
+  await expect(sector).toHaveValue("2");
+  await expect(later).toBeDisabled();
+  await earlier.click();
+  await expect(sector).toHaveValue("1");
+  await expect(earlier).toBeDisabled();
+  await expect(later).toBeEnabled();
 
   // A returning pilot starts where they left off, or anywhere before the furthest sector.
   await page.evaluate(() => localStorage.setItem("koulesII.progress", JSON.stringify({ maxSector: 37, lastSector: 12 })));
   await page.reload();
   await dismissOpening(page);
   await page.locator("#show-stories").uncheck();
-  await expect(picker.locator("option")).toHaveCount(37);
-  await expect(picker).toHaveValue("12");
+  await expect(sector).toHaveAttribute("max", "37");
+  await expect(sector).toHaveValue("12");
   await page.screenshot({ path: "test-results/sector-picker.png" });
-  await picker.selectOption("33");
-  await page.getByRole("button", { name: "Launch mission" }).click();
+  await later.click();
+  await expect(sector).toHaveValue("13");
+  // A typed sector is kept to the ones reached, and Enter launches it.
+  await sector.fill("80");
+  await sector.blur();
+  await expect(sector).toHaveValue("37");
+  await expect(later).toBeDisabled();
+  await sector.fill("33");
+  await sector.press("Enter");
   expect(await page.evaluate(() => window.koulesGame.gameEngine.snapshot())).toMatchObject({ level: 33, score: 0, ships: 5 });
   await expect(page.locator("#level")).toHaveText("33");
   expect(await saved()).toEqual({ maxSector: 37, lastSector: 33 });
@@ -606,13 +620,13 @@ test("the furthest sector is saved, and the menu can start any sector up to it",
   await page.getByRole("button", { name: "Fly again" }).click();
   expect(await page.evaluate(() => window.koulesGame.gameEngine.level)).toBe(1);
   await page.keyboard.press("Escape");
-  await expect(picker).toHaveValue("1");
+  await expect(sector).toHaveValue("1");
 
   // A damaged save starts over quietly.
   await page.evaluate(() => localStorage.setItem("koulesII.progress", "{"));
   await page.reload();
   await dismissOpening(page);
-  await expect(picker).toBeHidden();
+  await expect(stepper).toBeHidden();
 });
 
 test("the opening sector has a small ordinary-ball crowd without early hazards", async ({ page }) => {
@@ -891,7 +905,7 @@ test("explosions, exhaust and arrival clouds share one spark batch, as the origi
 });
 
 test("difficulty, later threats, spit tethers, and the Applepolisher finale run in the real game loop", async ({ page }) => {
-  await page.locator("#difficulty").selectOption("very-easy");
+  await page.getByRole("radio", { name: "Very easy" }).check();
   await page.getByRole("button", { name: "Launch mission" }).click();
   // Very easy: the original's fast, heavy ship (mass 7, with sector 1's assistance).
   expect(await page.evaluate(() => {
@@ -959,4 +973,243 @@ test("difficulty, later threats, spit tethers, and the Applepolisher finale run 
   await page.locator("#story-skip").click();
   await expect.poll(() => page.evaluate(() => [window.koulesGame.gameEngine.level, window.koulesGame.gameEngine.gameState]))
     .toEqual([1, "running"]);
+});
+
+test("sound and music switches are remembered, and the music follows the game", async ({ page }) => {
+  const audio = (read) => page.evaluate(read);
+  // The title theme plays in the menu.
+  await expect.poll(() => audio(() => window.koulesGame.audioManager.music.cue.song)).toBe("title");
+  await expect.poll(() => audio(() => window.koulesGame.audioManager.audioContext.state)).toBe("running");
+  await page.getByRole("button", { name: "Music on" }).click();
+  await page.getByRole("button", { name: "Sound on" }).click();
+  await expect(page.locator("#toggle-music")).toHaveAttribute("aria-pressed", "true");
+  await page.reload();
+  await dismissOpening(page);
+  await expect(page.locator("#toggle-music")).toHaveText("Music off");
+  await expect(page.locator("#toggle-audio")).toHaveText("Sound off");
+  expect(await audio(() => [window.koulesGame.audioManager.soundEnabled, window.koulesGame.audioManager.musicEnabled])).toEqual([false, false]);
+  expect(await audio(() => window.koulesGame.audioManager.music.song)).toBe(null);
+  await page.getByRole("button", { name: "Music off" }).click();
+  await page.getByRole("button", { name: "Sound off" }).click();
+  await page.locator("#show-stories").uncheck();
+
+  // A launch jingle, then the first flight theme.
+  await page.getByRole("button", { name: "Launch mission" }).click();
+  expect(await audio(() => window.koulesGame.audioManager.music.jingleUntil)).toBeGreaterThan(0);
+  await expect.poll(() => audio(() => window.koulesGame.audioManager.music.song?.id), { timeout: 5000 }).toBe("flight-a");
+  // The engine rumbles only while thrusting.
+  await page.keyboard.down("ArrowUp");
+  await expect.poll(() => audio(() => window.koulesGame.audioManager.engine?.on)).toBe(true);
+  await page.keyboard.up("ArrowUp");
+  await expect.poll(() => audio(() => window.koulesGame.audioManager.engine.on)).toBe(false);
+  // Pausing muffles the music; resuming opens it up again.
+  await page.keyboard.press("Escape");
+  await expect.poll(() => audio(() => window.koulesGame.audioManager.music.cue.muffled)).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect.poll(() => audio(() => window.koulesGame.audioManager.music.cue.muffled)).toBe(false);
+  // The last ship drives the music to its most intense layer.
+  await page.evaluate(() => { window.koulesGame.gameEngine.ships = 1; });
+  await expect.poll(() => audio(() => window.koulesGame.audioManager.music.intensity), { timeout: 5000 }).toBe(3);
+  // A cleared sector plays its jingle and leaves the result screen quiet.
+  await page.evaluate(() => {
+    const engine = window.koulesGame.gameEngine;
+    engine.gameState = "levelComplete";
+    engine.emit("levelComplete", engine.snapshot());
+  });
+  expect(await audio(() => window.koulesGame.audioManager.music.song)).toBe(null);
+  await expect.poll(() => audio(() => window.koulesGame.audioManager.music.cue.song)).toBe(null);
+});
+
+test("the soundtrack picker changes the music and effects mid-flight and is remembered", async ({ page }) => {
+  const audio = (read) => page.evaluate(read);
+  const picker = page.getByLabel("Soundtrack");
+  await expect(picker).toHaveValue("acid");
+  await expect(picker.locator("option")).toHaveText(["Chiptune", "Synthwave", "Acid pulse", "Resonance", "Deep space", "Industrial", "Lo-fi"]);
+  // Chromium draws the open list in the game's style instead of the system menu.
+  expect(await picker.evaluate((select) => getComputedStyle(select).appearance)).toBe("base-select");
+  await page.getByRole("button", { name: "Launch mission" }).click();
+  await expect.poll(() => audio(() => window.koulesGame.audioManager.music.song?.id), { timeout: 5000 }).toBe("flight-a");
+
+  // While the list is open, the keys belong to it: they neither steer nor pause.
+  const focused = () => audio(() => document.activeElement === document.body ? "body" : document.activeElement.id || document.activeElement.tagName);
+  await picker.click();
+  await expect(page.getByRole("option", { name: "Synthwave" })).toBeVisible();
+  await page.keyboard.down("ArrowDown");
+  expect(await audio(() => window.koulesGame.inputManager.keys.ArrowDown)).toBeFalsy();
+  await page.keyboard.up("ArrowDown");
+  await page.keyboard.press("Escape");
+  expect(await audio(() => window.koulesGame.gameEngine.gameState)).toBe("running");
+  // Closing the list, clicking outside it, or picking a soundtrack hands the keys back to the ship.
+  await expect.poll(focused).toBe("body");
+  await picker.focus();
+  await page.mouse.click(640, 600);
+  await expect.poll(focused).toBe("body");
+  await picker.click();
+  await page.getByRole("option", { name: "Lo-fi" }).click();
+  await expect.poll(focused).toBe("body");
+  await expect.poll(() => audio(() => {
+    const manager = window.koulesGame.audioManager;
+    return [manager.style.id, manager.music.style.id, manager.music.song?.id];
+  }), { timeout: 5000 }).toEqual(["lofi", "lofi", "flight-a"]);
+  // The picker hands the keys straight back to the ship, and the engine sound follows the soundtrack.
+  expect(await audio(() => document.activeElement === document.body)).toBe(true);
+  await page.keyboard.down("ArrowUp");
+  await expect.poll(() => audio(() => window.koulesGame.audioManager.engine?.on)).toBe(true);
+  await page.keyboard.up("ArrowUp");
+  await expect.poll(() => audio(() => window.koulesGame.audioManager.engine.on)).toBe(false);
+  // A Koule flying into the ship in the real game loop bumps in the new soundtrack.
+  await page.evaluate(() => {
+    const game = window.koulesGame;
+    const manager = game.audioManager;
+    const playSound = manager.playSound.bind(manager);
+    game.soundLog = [];
+    manager.playSound = (name, data) => {
+      const played = playSound(name, data);
+      game.soundLog.push([name, played, manager.style.id]);
+      return played;
+    };
+    const { ship } = game.gameEngine;
+    game.gameEngine.createGameObject({ type: "ball_small", x: ship.x + 70, y: ship.y, vx: -320, vy: 0 });
+  });
+  await expect.poll(() => audio(() => window.koulesGame.soundLog.some(([name, played, style]) =>
+    name === "bump" && played && style === "lofi"))).toBe(true);
+
+  // The choice survives a reload.
+  await page.reload();
+  await dismissOpening(page);
+  await expect(picker).toHaveValue("lofi");
+  expect(await audio(() => [window.koulesGame.audioManager.style.id, window.koulesGame.audioManager.music.style.id])).toEqual(["lofi", "lofi"]);
+  // An unknown soundtrack falls back to the default, Acid pulse, and keeps the other switches.
+  await page.evaluate(() => localStorage.setItem("koulesII.settings", JSON.stringify({ sound: false, music: true, soundtrack: "polka" })));
+  await page.reload();
+  await dismissOpening(page);
+  await expect(picker).toHaveValue("acid");
+  await expect(page.locator("#toggle-audio")).toHaveText("Sound off");
+  // Damaged settings fall back to everything on.
+  await page.evaluate(() => localStorage.setItem("koulesII.settings", "{"));
+  await page.reload();
+  await dismissOpening(page);
+  await expect(picker).toHaveValue("acid");
+  await expect(page.locator("#toggle-audio")).toHaveText("Sound on");
+  await expect(page.locator("#toggle-music")).toHaveText("Music on");
+});
+
+test("deaths, arrivals, bumps, letters, theft, tethers, and the shield each sound in every soundtrack", async ({ page }) => {
+  await page.getByRole("button", { name: "Launch mission" }).click();
+  await expect.poll(() => page.evaluate(() => window.koulesGame.audioManager.audioContext.state)).toBe("running");
+  const { results, radius } = await page.evaluate(async () => {
+    const { SPAWN_WARNING_SECONDS } = await import("/src/game/progression.js");
+    const { OBJECT_RADII, PHYSICS_STEP } = await import("/src/game/GameEngine.js");
+    const { SOUNDTRACKS } = await import("/src/audio/styles/index.js");
+    const game = window.koulesGame;
+    const engine = game.gameEngine;
+    const manager = game.audioManager;
+    const playSound = manager.playSound.bind(manager);
+    let log = [];
+    manager.playSound = (name, data = {}) => {
+      const played = playSound(name, data);
+      log.push({ name, played, ...data });
+      return played;
+    };
+    const random = engine.random;
+    const held = {};
+    const getControls = engine.inputManager.getControls.bind(engine.inputManager);
+    engine.inputManager.getControls = () => held;
+    // A fixed random source and a full set of ships keep every soundtrack's run identical.
+    const arena = (level) => {
+      engine.random = () => 0.9;
+      engine.level = level;
+      engine.ships = 5;
+      engine.clearGame();
+      engine.gameState = "running";
+    };
+    const scenes = () => {
+      // Deaths by cause and type, at the object's position.
+      arena(5);
+      const at = (type, x) => engine.createGameObject({ type, x, y: 360 });
+      engine.destroyObject(at("ball_small", OBJECT_RADII.ball_small), "wall");
+      engine.destroyObject(at("ball_large", 300), "hole");
+      engine.destroyObject(at("magnet", 500), "collapse");
+      engine.random = () => 0; // The next wall knockout returns as an A.
+      engine.destroyObject(at("ball_large", 940), "wall");
+      engine.destroyObject(engine.createShip({ x: 400, y: 200 }, 0), "wall");
+      engine.destroyObject(at("apple", 480), "wall");
+      // Arrival rings warn when they appear and pop when they land; a replacement ship has its own.
+      arena(7);
+      engine.createShip({ x: 100, y: 100 }, 0);
+      engine.queueReinforcement("ball_small");
+      engine.queueReinforcement("hole");
+      engine.updateReinforcements(SPAWN_WARNING_SECONDS);
+      engine.destroyObject(engine.ship, "wall");
+      engine.updateReinforcements(SPAWN_WARNING_SECONDS);
+      // A resting touch is silent; a hard bump and Koules knocking are not.
+      arena(1);
+      const ship = engine.createShip({ x: 300, y: 360 }, Math.PI / 2, 0);
+      const ball = engine.createGameObject({ type: "ball_large", x: 330, y: 360 });
+      engine.handleCollision(ship, ball);
+      Object.assign(ship, { x: 300, vx: 180, vy: 0 });
+      Object.assign(ball, { x: 330, vx: 0, vy: 0 });
+      engine.handleCollision(ship, ball);
+      const small = engine.createGameObject({ type: "ball_small", x: 600, y: 360, vx: 100 });
+      engine.handleCollision(small, engine.createGameObject({ type: "ball_small", x: 615, y: 360, vx: -100 }));
+      // Letters, theft, and the shield dropping on the first thrust.
+      arena(62);
+      const pilot = engine.createShip({ x: 300, y: 360 }, Math.PI / 2, 2);
+      engine.handleCollision(pilot, engine.createGameObject({ type: "ball_small", upgrade: "S", x: 320, y: 360 }));
+      engine.bumpContacts.clear();
+      const heavy = engine.createGameObject({ type: "ball_large", x: 500, y: 360 });
+      engine.handleCollision(pilot, Object.assign(heavy, { x: pilot.x + 30 }));
+      held.right = true;
+      engine.update(PHYSICS_STEP);
+      engine.update(PHYSICS_STEP);
+      held.right = false;
+      // From sector 32, a touched Koule may spit a tether.
+      arena(32);
+      engine.random = () => 0;
+      const spat = engine.createShip({ x: 300, y: 360 }, Math.PI / 2, 0);
+      engine.handleCollision(spat, engine.createGameObject({ type: "ball_small", x: 320, y: 360 }));
+    };
+    const results = {};
+    for (const { id } of SOUNDTRACKS) {
+      manager.setSoundtrack(id);
+      log = [];
+      scenes();
+      results[id] = log;
+    }
+    engine.random = random;
+    engine.inputManager.getControls = getControls;
+    engine.clearGame();
+    engine.gameState = "paused";
+    return { results, radius: OBJECT_RADII.ball_small };
+  });
+  const sequence = (log) => log.map(({ name }) => name);
+  for (const [id, log] of Object.entries(results)) {
+    // The game asks for the same sounds whatever the soundtrack.
+    expect(sequence(log), id).toEqual(sequence(results.chiptune));
+    // Each kind of sound plays at least once; repeats inside a sound's cooldown may be skipped.
+    for (const name of new Set(sequence(log))) {
+      expect(log.some((entry) => entry.name === name && entry.played), `${id} ${name}`).toBe(true);
+    }
+  }
+  const { chiptune } = results;
+  const first = (name) => chiptune.find((entry) => entry.name === name);
+  expect(chiptune.filter(({ name }) => ["wallKill", "swallow", "collapse", "letterReturn", "shipExplode", "appleExplode"].includes(name))
+    .map(({ name, type, letter, x }) => [name, type, letter, Math.round(x)])).toEqual([
+    ["wallKill", "ball_small", null, Math.round(radius)],
+    ["swallow", "ball_large", null, 300],
+    ["collapse", "magnet", null, 500],
+    ["letterReturn", "ball_large", "A", 940],
+    ["shipExplode", "rocket", null, 400],
+    ["appleExplode", "apple", null, 480],
+    ["shipExplode", "rocket", null, 100],
+  ]);
+  expect(sequence(chiptune).filter((name) => ["warn", "arrive", "shipWarn", "shipArrive"].includes(name)))
+    .toEqual(["shipWarn", "warn", "warn", "arrive", "arrive", "shipWarn", "shipArrive"]);
+  expect(first("bump")).toMatchObject({ other: "ball_large" });
+  expect(first("bump").strength).toBeCloseTo(0.75);
+  expect(first("knock").strength).toBeCloseTo(200 / 240);
+  expect(first("letter")).toMatchObject({ letter: "S" });
+  expect(sequence(chiptune).filter((name) => name === "bump")).toHaveLength(1);
+  for (const name of ["steal", "tether"]) expect(sequence(chiptune)).toContain(name);
+  expect(sequence(chiptune).filter((name) => name === "shieldDrop")).toHaveLength(1);
 });

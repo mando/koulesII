@@ -108,7 +108,7 @@ test("touching a letter collects it once: A adds 0.13 acceleration, M adds 0.8 m
     close(ball.vx, ship.mass / 3 * ORIGINAL_BUMP_SPEED);
     assert.deepEqual(collected, [{ upgrade, mass: ship.mass, acceleration: ship.acceleration, thief: false }]);
     assert.deepEqual(effects.map(({ color }) => color), [LETTER_COLORS[upgrade]]);
-    assert.deepEqual(sounds.filter((name) => name === "powerUp"), ["powerUp"]);
+    assert.deepEqual(sounds.filter((name) => name === "letter"), ["letter"]);
     touch(engine, ship, ball);
     close(ship.mass, upgrade === "M" ? 4.8 : 4);
     close(ship.acceleration, upgrade === "A" ? 1.33 : 1.2);

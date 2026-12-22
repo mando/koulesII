@@ -18,10 +18,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Sector 100: the Dark Applepolisher, a mass-34 apple that only moves when bumped and that holes cannot take. Knocking it into a wall pays 500 points, plays a final transmission, and shows a **Mission complete** screen with **Fly again**.
 - A **Difficulty** menu setting with the original’s five settings, from Very hard (slow, light ship; less drag) to Very easy (fast, heavy ship; softer bumps). Medium remains the default; a change applies from the next sector start or restart.
 - Knockout points for inspectors (20) and lunatics (10), doubled in a hole.
-- Saved progress, as in the original’s `.koules-levels` file. The browser remembers the furthest sector reached and the last one started, and once you reach sector 2 a picker beside **Launch mission** can start a new mission at any sector up to the furthest. Clearing a sector earns the next one even if you stop there, and completing sector 100 sets the next start back to sector 1.
+- Original chiptune music: a title theme, three flight themes that rotate every ten sectors, a boss theme for sector 100, and jingles for launching, clearing, and losing a sector and for completing the mission. Flight music adds drums, a lead, and a double-time drive as reinforcements arrive, the arena gets crowded or dangerous, and you reach your last ship. Pausing muffles it.
+- New chip-style sound effects: bumps pitched by what you hit and louder for harder hits, wall kills, black-hole swallows, magnetic-hole collapses, ship and Applepolisher explosions, a call and a jingle for each letter, arrival warnings and landings, tethers, the shield dropping, the engine rumble, and menu clicks. Effects pan with their position in the arena and are rate-limited in a crowd.
+- Seven soundtracks, picked from the header at any time, even mid-flight, and remembered between visits. Each restyles the music and every effect: **Acid pulse** (the default), **Chiptune**, **Synthwave**, **Resonance** (a drone that your collisions play in tune with), **Deep space** (dark ambient), **Industrial**, and **Lo-fi**.
+- Effects follow the music in every soundtrack. Their notes come from the chord playing at that moment (or the soundtrack's home key when the music is off); harder hits take higher notes and heavier objects lower ones. Chiptune, Synthwave, Industrial, Lo-fi, and Acid pulse land letter and ship jingles on the beat (swung in Lo-fi); Acid pulse and Industrial also land wall kills and arrivals on it, and Industrial's glitches stutter in time. Collisions in all but Acid pulse sound at once. Echoes in Synthwave, Acid pulse, and Resonance repeat in time with the song.
+- Separate **Sound** and **Music** switches, remembered between visits, and a `/sounds.html` page for auditioning every soundtrack's effects, songs, and jingles.
+- Saved progress, as in the original’s `.koules-levels` file. The browser remembers the furthest sector reached and the last one started, and once you reach sector 2 a − / + sector picker beside **Launch mission** can start a new mission at any sector up to the furthest; you can also type the number and press Enter. Clearing a sector earns the next one even if you stop there, and completing sector 100 sets the next start back to sector 1.
+
+### Fixed
+- The Soundtrack picker no longer holds on to the keyboard. Choosing a soundtrack, closing the list, or clicking anywhere else hands the arrow keys back to the ship, and while the list is open its keys no longer steer the ship or pause the game.
+- Sound and music now start in Safari. Safari can start its audio as interrupted rather than suspended, which the game didn't recognize, so clicks never turned the sound on. On phones and tablets, sound now also starts when a tap ends, which is the only point at which those browsers allow it.
 
 ### Changed
-- The main menu sets steering and difficulty side by side, with shorter option labels.
+- The old square-wave beeps are gone, along with the collision click that played on every contact.
+- The main menu shows every steering and difficulty choice as a row of buttons instead of a dropdown, so they match the game’s look in every browser. In Chrome and Edge, the Soundtrack list opens in the game’s style too; other browsers show their standard list.
 - Sectors past 99 no longer repeat sector 99’s pacing; sector 100 is the final sector.
 - The flight manual lists the sector where each threat first arrives.
 - The score never drops below zero, including after a thief letter.

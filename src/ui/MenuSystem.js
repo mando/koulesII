@@ -11,7 +11,9 @@ export class MenuSystem {
     document.getElementById("resume-game").classList.toggle("hidden", this.game.gameEngine.gameState !== "paused");
     document.getElementById("ui-overlay").classList.add("hidden");
     this.currentMenu = id;
-    document.getElementById(id).querySelector("button:not(.hidden), select")?.focus({ preventScroll: true });
+    // Focus the first control the player can see.
+    const controls = document.getElementById(id).querySelectorAll("button, select, input");
+    [...controls].find((control) => control.offsetParent !== null)?.focus({ preventScroll: true });
   }
 
   hide() {

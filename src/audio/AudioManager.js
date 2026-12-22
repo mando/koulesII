@@ -1,326 +1,198 @@
-/**
- * AudioManager.js - Handles audio for the Koules game
- *
- * Manages sound effects and background music
- * Uses Web Audio API for better performance and control
- */
+import { WORLD } from "../game/world.js";
+import { buildChain } from "./fx.js";
+import { MusicPlayer } from "./MusicPlayer.js";
+import { soundtrack } from "./styles/index.js";
+
+// Mixes sound effects and music through a limiter, with separate switches for
+// each. The soundtrack decides how everything sounds and can change at any
+// time. Effects pan with their position in the arena.
+const STEREO_WIDTH = 0.6;
+// Reverb and echo tails from the old soundtrack ring out this long after a switch.
+const TAIL_MS = 4000;
 
 export class AudioManager {
-  constructor() {
-    this.audioContext = null;
-    this.sounds = new Map();
-    this.enabled = true;
-    this.volume = 0.7;
-    this.sfxVolume = 0.8;
-    this.musicVolume = 0.5;
-
-    // Sound definitions - we'll generate these programmatically
-    this.soundDefinitions = {
-      collision: { type: "noise", duration: 0.1, frequency: 150 },
-      ballInHole: { type: "tone", duration: 0.3, frequency: 440 },
-      powerUp: { type: "tone", duration: 0.25, frequency: 880 },
-      // A low, sour note for thieves taking upgrades.
-      theft: { type: "tone", duration: 0.35, frequency: 233 },
-      rocketThrust: { type: "noise", duration: 0.05, frequency: 100 },
-      gameStart: { type: "tone", duration: 0.5, frequency: 523.25 },
-      gameOver: { type: "tone", duration: 1.0, frequency: 220 },
-      levelComplete: {
-        type: "melody",
-        duration: 1.5,
-        frequencies: [523.25, 659.25, 783.99],
-      },
-      menuSelect: { type: "tone", duration: 0.1, frequency: 800 },
-      menuMove: { type: "tone", duration: 0.05, frequency: 600 },
-      rocketDeath: { type: "noise", duration: 0.6, frequency: 120 },
-      objectDeath: { type: "noise", duration: 0.4, frequency: 200 },
-    };
-
-    this.init();
-  }
-
-  async init() {
+  constructor(context, { soundtrack: id } = {}) {
+    this.soundEnabled = true;
+    this.musicEnabled = true;
+    this.hidden = false;
+    this.lastPlayed = new Map();
+    this.voices = new Map();
+    this.engine = null;
+    this.style = soundtrack(id);
+    this.chains = null;
     try {
-      // Initialize Web Audio Context
-      this.audioContext = new (window.AudioContext ||
-        window.webkitAudioContext)();
-
-      // Create master gain node
-      this.masterGain = this.audioContext.createGain();
-      this.masterGain.connect(this.audioContext.destination);
-      this.masterGain.gain.setValueAtTime(
-        this.volume,
-        this.audioContext.currentTime,
-      );
-
-      // Pre-generate sounds
-      this.generateSounds();
-
-      console.log("AudioManager initialized");
-    } catch (error) {
-      console.warn("AudioManager failed to initialize:", error);
-      this.enabled = false;
-    }
-  }
-
-  generateSounds() {
-    // Generate simple procedural sounds for the game
-    Object.entries(this.soundDefinitions).forEach(([name, definition]) => {
-      this.sounds.set(name, definition);
-    });
-  }
-
-  playSound(soundName, volume = 1.0) {
-    if (!this.enabled || !this.audioContext) return;
-
-    const soundDef = this.sounds.get(soundName);
-    if (!soundDef) {
-      console.warn(`Sound '${soundName}' not found`);
-      return;
-    }
-
-    // Resume audio context if suspended (required by some browsers)
-    if (this.audioContext.state === "suspended") {
-      this.audioContext.resume();
-    }
-
-    try {
-      switch (soundDef.type) {
-        case "tone":
-          this.playTone(soundDef.frequency, soundDef.duration, volume);
-          break;
-        case "noise":
-          this.playNoise(soundDef.frequency, soundDef.duration, volume);
-          break;
-        case "melody":
-          this.playMelody(soundDef.frequencies, soundDef.duration, volume);
-          break;
-      }
-    } catch (error) {
-      console.warn(`Failed to play sound '${soundName}':`, error);
-    }
-  }
-
-  playTone(frequency, duration, volume = 1.0) {
-    const oscillator = this.audioContext.createOscillator();
-    const gainNode = this.audioContext.createGain();
-
-    oscillator.connect(gainNode);
-    gainNode.connect(this.masterGain);
-
-    oscillator.frequency.setValueAtTime(
-      frequency,
-      this.audioContext.currentTime,
-    );
-    oscillator.type = "square";
-
-    // Create envelope
-    const now = this.audioContext.currentTime;
-    gainNode.gain.setValueAtTime(0, now);
-    gainNode.gain.linearRampToValueAtTime(volume * this.sfxVolume, now + 0.01);
-    gainNode.gain.exponentialRampToValueAtTime(0.01, now + duration);
-
-    oscillator.start(now);
-    oscillator.stop(now + duration);
-  }
-
-  playNoise(filterFrequency, duration, volume = 1.0) {
-    const bufferSize = this.audioContext.sampleRate * duration;
-    const buffer = this.audioContext.createBuffer(
-      1,
-      bufferSize,
-      this.audioContext.sampleRate,
-    );
-    const data = buffer.getChannelData(0);
-
-    // Generate white noise
-    for (let i = 0; i < bufferSize; i++) {
-      data[i] = (Math.random() * 2 - 1) * volume * this.sfxVolume;
-    }
-
-    const source = this.audioContext.createBufferSource();
-    const filter = this.audioContext.createBiquadFilter();
-    const gainNode = this.audioContext.createGain();
-
-    source.buffer = buffer;
-    source.connect(filter);
-    filter.connect(gainNode);
-    gainNode.connect(this.masterGain);
-
-    filter.type = "lowpass";
-    filter.frequency.setValueAtTime(
-      filterFrequency,
-      this.audioContext.currentTime,
-    );
-
-    // Create envelope
-    const now = this.audioContext.currentTime;
-    gainNode.gain.setValueAtTime(volume * this.sfxVolume, now);
-    gainNode.gain.exponentialRampToValueAtTime(0.01, now + duration);
-
-    source.start(now);
-  }
-
-  playMelody(frequencies, totalDuration, volume = 1.0) {
-    const noteDuration = totalDuration / frequencies.length;
-
-    frequencies.forEach((frequency, index) => {
-      setTimeout(
-        () => {
-          this.playTone(frequency, noteDuration * 0.8, volume);
-        },
-        index * noteDuration * 1000,
-      );
-    });
-  }
-
-  setEnabled(enabled) {
-    this.enabled = enabled;
-    if (!enabled && this.audioContext) {
-      this.audioContext.suspend();
-    } else if (
-      enabled &&
-      this.audioContext &&
-      this.audioContext.state === "suspended"
-    ) {
-      this.audioContext.resume();
-    }
-  }
-
-  setVolume(volume) {
-    this.volume = Math.max(0, Math.min(1, volume));
-    if (this.masterGain) {
-      this.masterGain.gain.setValueAtTime(
-        this.volume,
-        this.audioContext.currentTime,
-      );
-    }
-  }
-
-  setSfxVolume(volume) {
-    this.sfxVolume = Math.max(0, Math.min(1, volume));
-  }
-
-  setMusicVolume(volume) {
-    this.musicVolume = Math.max(0, Math.min(1, volume));
-  }
-
-  getVolume() {
-    return this.volume;
-  }
-
-  isEnabled() {
-    return this.enabled;
-  }
-
-  // Method to play continuous sounds (like rocket thrust)
-  startContinuousSound(soundName) {
-    if (!this.enabled || !this.audioContext) return null;
-
-    const soundDef = this.sounds.get(soundName);
-    if (!soundDef) return null;
-
-    try {
-      const oscillator = this.audioContext.createOscillator();
-      const gainNode = this.audioContext.createGain();
-
-      oscillator.connect(gainNode);
-      gainNode.connect(this.masterGain);
-
-      oscillator.frequency.setValueAtTime(
-        soundDef.frequency,
-        this.audioContext.currentTime,
-      );
-      oscillator.type = "sawtooth";
-
-      gainNode.gain.setValueAtTime(
-        0.3 * this.sfxVolume,
-        this.audioContext.currentTime,
-      );
-
-      oscillator.start();
-
-      return {
-        stop: () => {
-          gainNode.gain.exponentialRampToValueAtTime(
-            0.01,
-            this.audioContext.currentTime + 0.1,
-          );
-          oscillator.stop(this.audioContext.currentTime + 0.1);
-        },
-        setFrequency: (freq) => {
-          oscillator.frequency.setValueAtTime(
-            freq,
-            this.audioContext.currentTime,
-          );
-        },
+      const ctx = context ?? new (window.AudioContext || window.webkitAudioContext)();
+      this.audioContext = ctx;
+      // A limiter keeps a crowd of explosions from clipping.
+      this.limiter = ctx.createDynamicsCompressor();
+      this.limiter.threshold.value = -10;
+      this.limiter.knee.value = 6;
+      this.limiter.ratio.value = 12;
+      this.limiter.attack.value = 0.001;
+      this.limiter.release.value = 0.2;
+      // A little headroom after the limiter catches what its attack lets through.
+      this.master = ctx.createGain();
+      this.master.gain.value = 0.9;
+      this.limiter.connect(this.master).connect(ctx.destination);
+      this.sfxBus = ctx.createGain();
+      this.sfxBus.gain.value = 0.9;
+      this.sfxBus.connect(this.limiter);
+      this.musicBus = ctx.createGain();
+      // Music sits a little under the effects, so hits always cut through.
+      this.musicBus.gain.value = 0.4;
+      this.musicBus.connect(this.limiter);
+      // Sounds enter here and pass through the soundtrack's effect chains.
+      this.sfxInput = ctx.createGain();
+      this.musicInput = ctx.createGain();
+      this.routeChains();
+      this.music = new MusicPlayer(ctx, this.musicInput, this.style);
+      this.music.onTempo = (stepSeconds, at) => {
+        this.chains.sfx.setTempo(stepSeconds, at);
+        this.chains.music.setTempo(stepSeconds, at);
       };
     } catch (error) {
-      console.warn(`Failed to start continuous sound '${soundName}':`, error);
-      return null;
+      console.warn("Audio is unavailable:", error);
+      this.audioContext = null;
+      this.music = null;
     }
   }
 
-  // Method to create ambient background noise/music
-  playAmbientSound() {
-    if (!this.enabled || !this.audioContext) return;
+  get running() {
+    return this.audioContext?.state === "running";
+  }
 
-    const oscillator1 = this.audioContext.createOscillator();
-    const oscillator2 = this.audioContext.createOscillator();
-    const gainNode = this.audioContext.createGain();
-
-    oscillator1.connect(gainNode);
-    oscillator2.connect(gainNode);
-    gainNode.connect(this.masterGain);
-
-    oscillator1.frequency.setValueAtTime(80, this.audioContext.currentTime);
-    oscillator2.frequency.setValueAtTime(120, this.audioContext.currentTime);
-    oscillator1.type = "sine";
-    oscillator2.type = "sine";
-
-    gainNode.gain.setValueAtTime(
-      0.1 * this.musicVolume,
-      this.audioContext.currentTime,
-    );
-
-    oscillator1.start();
-    oscillator2.start();
-
-    // Slowly modulate the frequencies for ambient effect
-    const modulation = setInterval(() => {
-      if (this.audioContext.state !== "running") {
-        clearInterval(modulation);
-        return;
-      }
-
-      const time = this.audioContext.currentTime;
-      oscillator1.frequency.setValueAtTime(
-        80 + Math.sin(time * 0.1) * 10,
-        time,
-      );
-      oscillator2.frequency.setValueAtTime(
-        120 + Math.cos(time * 0.15) * 15,
-        time,
-      );
-    }, 100);
-
-    return {
-      stop: () => {
-        clearInterval(modulation);
-        gainNode.gain.exponentialRampToValueAtTime(
-          0.01,
-          this.audioContext.currentTime + 1.0,
-        );
-        oscillator1.stop(this.audioContext.currentTime + 1.0);
-        oscillator2.stop(this.audioContext.currentTime + 1.0);
-      },
+  /** Builds the soundtrack's reverbs, echoes, and grit; the old ones finish ringing first. */
+  routeChains() {
+    const ctx = this.audioContext;
+    const old = this.chains;
+    this.sfxInput.disconnect();
+    this.musicInput.disconnect();
+    this.chains = {
+      sfx: buildChain(ctx, this.style.chains?.sfx, this.sfxBus),
+      music: buildChain(ctx, this.style.chains?.music, this.musicBus),
     };
+    this.sfxInput.connect(this.chains.sfx.input);
+    this.musicInput.connect(this.chains.music.input);
+    if (old) {
+      setTimeout(() => {
+        old.sfx.dispose();
+        old.music.dispose();
+      }, TAIL_MS);
+    }
   }
 
-  // Cleanup method
-  destroy() {
-    if (this.audioContext) {
-      this.audioContext.close();
+  /** Switches every sound and the music to another soundtrack. */
+  setSoundtrack(id) {
+    const style = soundtrack(id);
+    if (style === this.style) return;
+    this.style = style;
+    if (!this.audioContext) return;
+    this.routeChains();
+    this.music.setStyle(style);
+    this.lastPlayed.clear();
+    this.voices.clear();
+    if (this.engine) {
+      const old = this.engine;
+      old.level.gain.setTargetAtTime(0, this.audioContext.currentTime, 0.03);
+      setTimeout(() => {
+        old.stop();
+        old.panner.disconnect();
+      }, 300);
+      this.engine = null;
     }
-    this.sounds.clear();
+  }
+
+  /**
+   * Browsers start audio only after the player interacts with the page. Safari
+   * can also report "interrupted", so anything short of running gets a nudge.
+   */
+  resume() {
+    const state = this.audioContext?.state;
+    if (state && state !== "running" && state !== "closed" && !this.hidden) this.audioContext.resume().catch(() => {});
+  }
+
+  setHidden(hidden) {
+    this.hidden = hidden;
+    if (!this.audioContext) return;
+    if (hidden) this.audioContext.suspend().catch(() => {});
+    else this.audioContext.resume().catch(() => {});
+  }
+
+  setSoundEnabled(enabled) {
+    this.soundEnabled = enabled;
+    if (!enabled) this.updateEngine({ thrusting: false });
+  }
+
+  setMusicEnabled(enabled) {
+    this.musicEnabled = enabled;
+    this.music?.setEnabled(enabled);
+  }
+
+  playSound(name, data = {}) {
+    const ctx = this.audioContext;
+    // Sounds requested while audio is suspended would all burst out on resume.
+    if (!this.soundEnabled || !this.running) return false;
+    const sound = this.style.sounds[name];
+    if (!sound) {
+      console.warn(`Unknown sound "${name}"`);
+      return false;
+    }
+    const now = ctx.currentTime;
+    if (now - (this.lastPlayed.get(name) ?? -Infinity) < sound.cooldown) return false;
+    const playing = (this.voices.get(name) ?? []).filter((end) => end > now);
+    if (playing.length >= sound.voices) return false;
+    // Some soundtracks play effects in the music's key, or on its beat.
+    playing.push(sound.play(ctx, this.output(data.x), now + 0.005, data, this.music));
+    this.voices.set(name, playing);
+    this.lastPlayed.set(name, now);
+    return true;
+  }
+
+  output(x) {
+    if (x === undefined) return this.sfxInput;
+    const panner = this.audioContext.createStereoPanner();
+    panner.pan.value = this.pan(x);
+    panner.connect(this.sfxInput);
+    return panner;
+  }
+
+  pan(x) {
+    return Math.max(-1, Math.min(1, x / WORLD.width * 2 - 1)) * STEREO_WIDTH;
+  }
+
+  /** The ship's engine, a soft rumble while it thrusts. */
+  updateEngine({ thrusting, x }) {
+    const ctx = this.audioContext;
+    const on = Boolean(thrusting && this.soundEnabled && this.running);
+    if (!ctx || (!this.engine && !on)) return;
+    if (!this.engine) {
+      const panner = ctx.createStereoPanner();
+      panner.connect(this.sfxInput);
+      this.engine = { ...this.style.engine.create(ctx, panner), panner, on: false, pan: 0 };
+    }
+    const now = ctx.currentTime;
+    if (on !== this.engine.on) {
+      this.engine.on = on;
+      this.engine.level.gain.setTargetAtTime(on ? this.style.engine.level : 0, now, on ? 0.015 : 0.05);
+    }
+    const pan = x === undefined ? this.engine.pan : this.pan(x);
+    if (Math.abs(pan - this.engine.pan) > 0.01) {
+      this.engine.pan = pan;
+      this.engine.panner.pan.setTargetAtTime(pan, now, 0.05);
+    }
+  }
+
+  setMusicCue(cue) {
+    this.music?.setCue(cue);
+  }
+
+  playJingle(name) {
+    if (this.musicEnabled) this.music?.playJingle(name);
+  }
+
+  destroy() {
+    this.music?.stop();
+    this.engine?.stop();
+    this.audioContext?.close().catch(() => {});
   }
 }

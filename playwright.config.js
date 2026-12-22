@@ -7,8 +7,17 @@ export default defineConfig({
   use: {
     baseURL: "http://127.0.0.1:3000",
     viewport: { width: 1280, height: 1000 },
-    launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
   },
+  projects: [{
+    name: "chromium",
+    testIgnore: /safari\.spec\.js/,
+    use: { browserName: "chromium", launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } },
+  }, {
+    // Safari's engine handles audio differently, so the audio checks run there too.
+    name: "webkit",
+    testMatch: /(safari|audio)\.spec\.js/,
+    use: { browserName: "webkit" },
+  }],
   webServer: [{
     command: "npm run dev -- --host 127.0.0.1 --strictPort --open false",
     url: "http://127.0.0.1:3000",

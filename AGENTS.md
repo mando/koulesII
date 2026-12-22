@@ -8,7 +8,7 @@ Graphics and sounds are procedural. All HTML entries share one implementation. `
 
 ## Build, Test, and Development Commands
 
-Scripts are in `package.json`. Use Node.js 22+; before `npm run test:browser`, install Chromium with `npx playwright install chromium`.
+Scripts are in `package.json`. Use Node.js 22+; before `npm run test:browser`, install Chromium and WebKit with `npx playwright install chromium webkit`.
 
 Run the build before submitting JavaScript or configuration changes. Keep generated output and `node_modules/` out of contributions.
 

@@ -27,7 +27,8 @@ export class InputManager {
 
   handleKeyDown(event) {
     if (this.disabled) return;
-    if (["SELECT", "INPUT", "TEXTAREA", "BUTTON"].includes(event.target.tagName)) return;
+    // Keys belong to a focused form control, including an option in an open list.
+    if (event.target.closest?.("select, input, textarea, button")) return;
     const { key } = event;
     if (Object.values(CONTROL_KEYS).includes(key)) event.preventDefault();
     // Rotate steering flips once per press of the down key.

@@ -36,6 +36,7 @@ a {
 }
 button:focus-visible,
 select:focus-visible,
+input:focus-visible,
 a:focus-visible {
   outline: 2px solid #9bdfed;
   outline-offset: 4px;
@@ -82,6 +83,85 @@ a:focus-visible {
 .edition {
   color: #647f96;
   flex: 1;
+}
+.audio-toggles {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.soundtrack-picker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #6f879a;
+  font-size: 9px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+.soundtrack-picker select {
+  background: #07111b;
+  border: 1px solid #334554;
+  border-radius: 4px;
+  color: #8da5b8;
+  font: inherit;
+  font-size: 10px;
+  letter-spacing: 0;
+  text-transform: none;
+  padding: 7px 6px;
+}
+.soundtrack-picker select:hover,
+.soundtrack-picker select:focus-visible {
+  color: #d6f5f7;
+  border-color: #8ad4e2;
+}
+/* Where the browser allows it, the open list matches the game too; elsewhere it stays the system list. */
+@supports (appearance: base-select) {
+  .soundtrack-picker select,
+  .soundtrack-picker select::picker(select) {
+    appearance: base-select;
+  }
+  .soundtrack-picker select {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 8px;
+    cursor: pointer;
+  }
+  .soundtrack-picker select::picker-icon {
+    color: #6f879a;
+    transition: rotate 0.15s;
+  }
+  .soundtrack-picker select:open::picker-icon {
+    rotate: 180deg;
+  }
+  .soundtrack-picker select::picker(select) {
+    margin-top: 4px;
+    padding: 4px;
+    border: 1px solid #334554;
+    border-radius: 4px;
+    background: #07111b;
+    box-shadow: 0 10px 30px #000a;
+  }
+  .soundtrack-picker option {
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 3px;
+    color: #a4b9c9;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .soundtrack-picker option:hover,
+  .soundtrack-picker option:focus-visible {
+    background: #16293a;
+    color: #e0edf4;
+    outline: none;
+  }
+  .soundtrack-picker option:checked {
+    color: #8ad4e2;
+  }
+  .soundtrack-picker option::checkmark {
+    color: #8ad4e2;
+  }
 }
 .quiet-button {
   background: none;
@@ -264,26 +344,77 @@ h2 {
   color: #90a8b9;
   margin: 18px 0 12px;
 }
-/* Steering and difficulty sit side by side, or stack when narrow. */
+/* Steering and difficulty: every choice visible, one tap to change. */
 .flight-settings {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 12px;
   margin: 18px 0 12px;
 }
+.setting-group {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
 .flight-settings .setting-label {
   margin: 0;
+  padding: 0;
 }
-select {
-  display: block;
+.setting-hint {
+  color: #5f7a8d;
+}
+.segmented {
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
   margin-top: 8px;
-  width: 100%;
-  border-radius: 4px;
   border: 1px solid #314757;
+  border-radius: 4px;
   background: #101f2c;
+  overflow: hidden;
+}
+.segmented label {
+  position: relative;
+  min-width: 0;
+}
+/* The real radio button stays on top, invisible, for clicks, keys, and screen readers. */
+.segmented input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.segmented span {
+  display: block;
+  padding: 10px 4px;
+  border-left: 1px solid #314757;
+  color: #a4b9c9;
+  font-size: 10px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.segmented label:first-child span {
+  border-left: 0;
+}
+.segmented input:hover + span {
+  background: #16293a;
   color: #e0edf4;
-  padding: 11px 10px;
-  font-size: 11px;
+}
+.segmented input:checked + span {
+  background: #a0dce4;
+  color: #0b212b;
+}
+.segmented input:focus-visible + span {
+  outline: 2px solid #9bdfed;
+  outline-offset: -3px;
+}
+.segmented input:checked:focus-visible + span {
+  outline-color: #0b212b;
 }
 .primary-button,
 .secondary-button {
@@ -306,10 +437,56 @@ select {
   gap: 10px;
   margin-top: 12px;
 }
-.launch-row select {
+/* The starting sector: − and + step through the sectors reached; the number can be typed. */
+.sector-stepper {
+  display: flex;
   flex: none;
-  width: auto;
-  margin-top: 0;
+  align-items: stretch;
+  border: 1px solid #314757;
+  border-radius: 4px;
+  background: #101f2c;
+}
+.sector-stepper label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px;
+  color: #90a8b9;
+  font-size: 8px;
+  letter-spacing: 1px;
+}
+.sector-stepper input {
+  width: 3.2ch;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #e0edf4;
+  font: inherit;
+  font-size: 13px;
+  letter-spacing: 0;
+  text-align: center;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+.sector-stepper input::-webkit-inner-spin-button,
+.sector-stepper input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.step-button {
+  width: 32px;
+  border: 0;
+  background: none;
+  color: #a4b9c9;
+  font-size: 15px;
+}
+.step-button:hover:not(:disabled) {
+  background: #16293a;
+  color: #e0edf4;
+}
+.step-button:disabled {
+  color: #3c5163;
+  cursor: default;
 }
 .launch-row .primary-button {
   margin-top: 0;
@@ -490,6 +667,21 @@ kbd:first-child {
   }
   .masthead {
     justify-content: space-between;
+    flex-wrap: wrap;
+    row-gap: 10px;
+  }
+  .soundtrack-picker > span {
+    display: none;
+  }
+  /* Narrow rows wrap long choices like "Very hard" onto two lines. */
+  .segmented span {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    padding: 6px 2px;
+    line-height: 1.25;
+    white-space: normal;
   }
   .brand {
     font-size: 18px;

@@ -113,7 +113,7 @@ test("losing every ship loses the sector, bills 100 points, and retries with fiv
   assert.equal(losses[0].penalty, 100);
   assert.equal(losses[0].score, 540);
   assert.equal(losses[0].ships, 0);
-  assert.equal(sounds.at(-1), "gameOver");
+  assert.equal(sounds.at(-1), "shipExplode"); // The interface plays the sector-lost jingle.
   run(engine, 1);
   assert.equal(losses.length, 1); // The loss is charged once, and the arena stays frozen.
   assert.equal(engine.score, 540);

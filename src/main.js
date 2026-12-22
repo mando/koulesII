@@ -7,6 +7,9 @@ import { StorySystem } from "./ui/StorySystem.js";
 import { OPENING_STORY, FINALE_STORY, getSectorStory } from "./ui/storyContent.js";
 import { layout, CONTROL_HINTS } from "./ui/layout.js";
 import { readProgress, recordSector, writeProgress } from "./game/progress.js";
+import { readSettings, writeSettings } from "./ui/settings.js";
+import { SOUNDTRACKS } from "./audio/styles/index.js";
+import { musicCue } from "./audio/cue.js";
 import "./style.css";
 
 const $ = (id) => document.getElementById(id);
@@ -20,6 +23,13 @@ function browserStorage() {
   }
 }
 
+/** The value of the checked radio button in a group. */
+const checkedChoice = (name) => document.querySelector(`input[name="${name}"]:checked`)?.value;
+const checkChoice = (name, value) => {
+  const input = document.querySelector(`input[name="${name}"][value="${value}"]`);
+  if (input) input.checked = true;
+};
+
 export class KoulesGame {
   constructor() {
     $("app").innerHTML = layout;
@@ -29,15 +39,18 @@ export class KoulesGame {
     try {
       this.view = new ThreeRenderer($("game-container"));
       this.inputManager = new InputManager();
-      this.audioManager = new AudioManager();
+      this.storage = browserStorage();
+      this.settings = readSettings(this.storage);
+      this.audioManager = new AudioManager(undefined, { soundtrack: this.settings.soundtrack });
       this.gameEngine = new GameEngine(this.inputManager, this.audioManager);
       this.menuSystem = new MenuSystem(this);
       this.story = new StorySystem(this);
-      this.storage = browserStorage();
       this.progress = readProgress(this.storage);
       this.renderSectorPicker();
+      this.renderSoundtrackPicker();
+      this.applyAudioSettings();
       this.setupEvents();
-      this.setControlMode($("control-mode").value);
+      this.setControlMode(checkedChoice("control-mode"));
       this.gameEngine.initLevel();
       this.view.sync(this.gameEngine, 0, false);
       $("loading").classList.add("hidden");
@@ -55,8 +68,18 @@ export class KoulesGame {
   }
 
   setupEvents() {
-    const listen = (target, event, callback) => target.addEventListener(event, callback, { signal: this.events.signal });
-    listen($("start-game"), "click", () => this.startGame(Number($("start-sector").value)));
+    const listen = (target, event, callback, options = {}) =>
+      target.addEventListener(event, callback, { ...options, signal: this.events.signal });
+    listen($("start-game"), "click", () => this.startGame(this.chosenSector()));
+    listen($("start-sector"), "click", (event) => {
+      const step = Number(event.target.closest("[data-step]")?.dataset.step);
+      if (step) this.chooseSector(this.chosenSector() + step);
+    });
+    listen($("start-sector-input"), "change", () => this.chooseSector(this.chosenSector()));
+    // Enter in the sector box launches, like the button beside it.
+    listen($("start-sector-input"), "keydown", (event) => {
+      if (event.key === "Enter") this.startGame(this.chosenSector());
+    });
     listen($("control-mode"), "change", (event) => this.setControlMode(event.target.value));
     // Like the original menu, a new setting applies from the next sector start.
     listen($("difficulty"), "change", (event) => this.gameEngine.setDifficulty(event.target.value));
@@ -75,17 +98,37 @@ export class KoulesGame {
       this.menuSystem.show("main-menu");
       this.updateStatus();
     }));
-    listen($("toggle-audio"), "click", () => {
-      this.audioManager.enabled = !this.audioManager.enabled;
-      $("toggle-audio").textContent = this.audioManager.enabled ? "Sound on" : "Sound off";
-      $("toggle-audio").setAttribute("aria-pressed", String(!this.audioManager.enabled));
-      this.audioManager.audioContext?.resume().catch(() => {});
-      $("toggle-audio").blur();
+    listen($("toggle-audio"), "click", () => this.changeAudio({ sound: !this.settings.sound }));
+    listen($("toggle-music"), "click", () => this.changeAudio({ music: !this.settings.music }));
+    listen($("soundtrack"), "change", (event) => {
+      this.changeAudio({ soundtrack: event.target.value });
+      this.releaseFocus(event.target);
+    });
+    // Closing the list, even on the same soundtrack or with Escape, moves focus
+    // from an option back to the select: release it then too.
+    listen($("soundtrack"), "focus", (event) => {
+      if ($("soundtrack").contains(event.relatedTarget)) this.releaseFocus(event.target);
+    });
+    // While the soundtrack list has focus it takes the arrow keys, so clicking
+    // anywhere else hands them back to the ship.
+    for (const type of ["pointerdown", "pointerup"]) {
+      listen(document, type, (event) => {
+        if (!$("soundtrack").contains(event.target)) this.releaseFocus($("soundtrack"));
+      }, { capture: true });
+    }
+    // Browsers start audio only after the player interacts with the page.
+    // Touch browsers count a tap only once the finger lifts.
+    for (const type of ["pointerdown", "pointerup", "click", "keydown"]) {
+      listen(document, type, () => this.audioManager.resume(), { capture: true });
+    }
+    listen(document, "click", (event) => {
+      if (event.target.closest?.("button")) this.audioManager.playSound("ui");
     });
     listen(document, "keydown", (event) => this.handleKey(event));
     listen(window, "blur", () => this.pauseGame());
     listen(window, "focus", () => this.story.resume());
     listen(document, "visibilitychange", () => {
+      this.audioManager.setHidden(document.hidden);
       if (document.hidden) this.pauseGame();
       else this.story.resume();
     });
@@ -98,6 +141,7 @@ export class KoulesGame {
     this.gameEngine.on("sectorLost", (data) => {
       clearTimeout(this.notificationTimer);
       $("notification").classList.add("hidden");
+      this.audioManager.playJingle("lost");
       $("loss-penalty").textContent = data.penalty ? `SECTOR LOST / −${data.penalty} POINTS` : "SECTOR LOST";
       $("lost-score").textContent = data.score.toLocaleString();
       this.menuSystem.show("sector-lost");
@@ -106,6 +150,7 @@ export class KoulesGame {
     this.gameEngine.on("missionComplete", (data) => {
       clearTimeout(this.notificationTimer);
       $("notification").classList.add("hidden");
+      this.audioManager.playJingle("complete");
       $("mission-bonus").textContent = `APPLEPOLISHER DESTROYED / +${data.sectorBonus + data.shipBonus} BONUS`;
       $("mission-score").textContent = data.score.toLocaleString();
       // As in the original, finishing the mission sets the next start back to sector 1.
@@ -119,6 +164,7 @@ export class KoulesGame {
       else finish();
     });
     this.gameEngine.on("levelComplete", (data) => {
+      this.audioManager.playJingle("clear");
       $("level-bonus").textContent = data.shipBonus ?
         `ARENA CLEARED / +${data.sectorBonus} + ${data.shipsLeft} ${data.shipsLeft === 1 ? "SHIP" : "SHIPS"} × 20` :
         `ARENA CLEARED / +${data.sectorBonus} POINTS`;
@@ -135,7 +181,7 @@ export class KoulesGame {
       this.story.handleKey(event);
       return;
     }
-    if (event.repeat || ["SELECT", "INPUT", "TEXTAREA"].includes(event.target.tagName)) return;
+    if (event.repeat || event.target.closest?.("select, input, textarea")) return;
     if (event.key === "Escape") {
       event.preventDefault();
       if (this.menuSystem.currentMenu === "controls-menu") this.menuSystem.show("main-menu");
@@ -157,7 +203,7 @@ export class KoulesGame {
 
   setControlMode(mode) {
     this.gameEngine.setControlMode(mode);
-    $("control-mode").value = this.gameEngine.controlMode;
+    checkChoice("control-mode", this.gameEngine.controlMode);
     $("controls-info").innerHTML = CONTROL_HINTS[this.gameEngine.controlMode];
   }
 
@@ -165,8 +211,8 @@ export class KoulesGame {
     this.story.cancel();
     clearTimeout(this.notificationTimer);
     $("notification").classList.add("hidden");
-    this.audioManager.audioContext?.resume().catch(() => {});
-    this.gameEngine.startGame({ difficulty: $("difficulty").value, sector });
+    this.audioManager.resume();
+    this.gameEngine.startGame({ difficulty: checkedChoice("difficulty"), sector });
     this.beginSector();
   }
 
@@ -188,13 +234,26 @@ export class KoulesGame {
   renderSectorPicker() {
     // Like the original's LEVEL item: any sector up to the furthest reached,
     // starting from the last one flown. Hidden until there is a choice.
-    const picker = $("start-sector");
     const { maxSector, lastSector } = this.progress;
-    if (picker.options.length !== maxSector) {
-      picker.replaceChildren(...Array.from({ length: maxSector }, (_, i) => new Option(`Sector ${i + 1}`, String(i + 1))));
+    $("start-sector-input").max = String(maxSector);
+    $("start-sector").classList.toggle("hidden", maxSector < 2);
+    this.chooseSector(lastSector);
+  }
+
+  /** The sector the picker shows, kept to a whole number from 1 to the furthest reached. */
+  chosenSector() {
+    const value = Math.round(Number($("start-sector-input").value));
+    if (!Number.isFinite(value)) return this.progress.lastSector;
+    return Math.min(Math.max(value, 1), this.progress.maxSector);
+  }
+
+  chooseSector(sector) {
+    const input = $("start-sector-input");
+    const value = Math.min(Math.max(sector, 1), this.progress.maxSector);
+    input.value = String(value);
+    for (const button of $("start-sector").querySelectorAll("[data-step]")) {
+      button.disabled = value + Number(button.dataset.step) < 1 || value + Number(button.dataset.step) > this.progress.maxSector;
     }
-    picker.value = String(lastSector);
-    picker.classList.toggle("hidden", maxSector < 2);
   }
 
   beginSector() {
@@ -206,6 +265,7 @@ export class KoulesGame {
   }
 
   enterFlight() {
+    this.audioManager.playJingle("launch");
     this.gameEngine.gameState = "running";
     this.gameEngine.accumulator = 0;
     this.inputManager.resetKeys();
@@ -239,6 +299,59 @@ export class KoulesGame {
     this.gameEngine.update(seconds);
     this.view.sync(this.gameEngine, seconds, this.displayStats);
     this.view.render();
+    this.updateAudio();
+  }
+
+  updateAudio() {
+    const engine = this.gameEngine;
+    const { ship } = engine;
+    this.audioManager.updateEngine({ thrusting: engine.gameState === "running" && ship?.live && ship.thrusting, x: ship?.x });
+    const live = engine.objects.filter((obj) => obj.live);
+    this.audioManager.setMusicCue(musicCue({
+      storyActive: this.story.active,
+      gameState: engine.gameState,
+      level: engine.level,
+      reinforcementsActive: engine.pressureStatus().reinforcementsActive,
+      liveEnemies: engine.balls.filter((ball) => ball.live).length,
+      hazards: live.some((obj) => ["lunatic", "inspector", "magnet"].includes(obj.type) || obj.tether != null),
+      ships: engine.ships,
+    }));
+  }
+
+  /**
+   * Takes focus off a control, including after the browser hands it back: a
+   * closing list returns focus to its select once the choice is made.
+   */
+  releaseFocus(element) {
+    const release = () => {
+      if (document.activeElement === element) element.blur();
+    };
+    release();
+    setTimeout(release);
+  }
+
+  renderSoundtrackPicker() {
+    $("soundtrack").innerHTML = SOUNDTRACKS.map(({ id, name, blurb }) => `<option value="${id}" title="${blurb}">${name}</option>`).join("");
+  }
+
+  applyAudioSettings() {
+    const { sound, music, soundtrack } = this.settings;
+    this.audioManager.setSoundtrack(soundtrack);
+    this.audioManager.setSoundEnabled(sound);
+    this.audioManager.setMusicEnabled(music);
+    $("soundtrack").value = soundtrack;
+    $("toggle-audio").textContent = sound ? "Sound on" : "Sound off";
+    $("toggle-audio").setAttribute("aria-pressed", String(!sound));
+    $("toggle-music").textContent = music ? "Music on" : "Music off";
+    $("toggle-music").setAttribute("aria-pressed", String(!music));
+  }
+
+  changeAudio(change) {
+    this.settings = { ...this.settings, ...change };
+    writeSettings(this.storage, this.settings);
+    this.applyAudioSettings();
+    this.audioManager.resume();
+    document.activeElement?.blur();
   }
 
   updateScore(data) {

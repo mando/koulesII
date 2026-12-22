@@ -8,7 +8,7 @@ export default defineConfig({
     outDir: "dist",
     assetsDir: "assets",
     sourcemap: true,
-    rollupOptions: { input: { main: "index.html", test: "test.html" } },
+    rollupOptions: { input: { main: "index.html", test: "test.html", sounds: "sounds.html" } },
   },
   optimizeDeps: { include: ["three"] },
   resolve: { alias: { "@": "/src" } },

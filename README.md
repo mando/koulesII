@@ -30,7 +30,7 @@ The main menu sets two options:
 - **Steering** can be changed while paused.
 - **Difficulty**: the original’s five settings, described under [Difficulty](#difficulty). A change applies from the next sector start or restart.
 
-Once you have reached sector 2, a sector picker appears beside **Launch mission**. As with the original’s LEVEL menu item, a new mission can start at any sector up to the furthest one reached. The picker defaults to the last sector you started, or the next one if you cleared it. The browser saves both numbers in this site’s local storage, so clearing site data resets them. Completing sector 100 sets the next start back to sector 1 and keeps the furthest sector.
+Once you have reached sector 2, a sector picker appears beside **Launch mission**: step with **−** and **+**, or type a number and press **Enter** to launch. As with the original’s LEVEL menu item, a new mission can start at any sector up to the furthest one reached. The picker defaults to the last sector you started, or the next one if you cleared it. The browser saves both numbers in this site’s local storage, so clearing site data resets them. Completing sector 100 sets the next start back to sector 1 and keeps the furthest sector.
 
 Steering has two modes:
 
@@ -46,7 +46,7 @@ Either way, strong drag quickly settles the ship when you release thrust, and th
 - **Esc** pauses or resumes. Losing window focus also pauses the game and releases held keys.
 - **R** gives up and restarts the current sector. It costs the same as losing the sector (100 points) and restores your five ships; upgrades reset.
 - **?** toggles mass and speed labels, including black-hole mass. Speed is shown in arena units per second.
-- **Sound on / off** toggles procedural Web Audio effects.
+- **Soundtrack** in the header switches the music and every effect between seven styles at any time, even mid-flight. **Sound on / off** and **Music on / off** switch the effects and the music separately. The browser remembers all three. See [Sound and music](#sound-and-music).
 
 ## Gameplay
 
@@ -148,6 +148,32 @@ The arena footer shows the countdown and when reinforcements are active. Pulsing
 
 Sector 100 is the last: destroying the Applepolisher completes the mission, and **Fly again** starts a new one from sector 1.
 
+## Sound and music
+
+All audio is synthesized in the browser: oscillators, FM, filters, noise, and generated reverb. There are no sample files. The original Koules played seven sampled effects and no music; this edition composes its own.
+
+Pick a **Soundtrack** from the header. Each one restyles the music and every effect:
+
+| Soundtrack | Music | Effects |
+| --- | --- | --- |
+| **Chiptune** | 8-bit pulse leads, arpeggios, and a triangle bass | Punchy arcade blips and crunches; letter and ship jingles land on the beat |
+| **Synthwave** | Lush pads, octave bass, gated snares, and a saw lead | Analog zaps, laser sweeps, and resonant swooshes; letter and ship jingles land on the beat, and echoes repeat in time |
+| **Acid pulse** (default) | Minimal four-on-the-floor electro with a squelching bassline | Clicks and blips; bumps, wall kills, letters, theft, and arrivals land on the beat, and echoes repeat in time |
+| **Resonance** | A slow drone and pad | Your collisions play the melody: bumps strike notes from the current chord's scale, low on the left and high on the right; holes ring gongs; letters chime; echoes repeat in time |
+| **Deep space** | Dark ambient pads, a sub drone, and a heartbeat | Heavy thuds, booms, and long tails, free of the beat |
+| **Industrial** | Distorted drums, metal clanks, and a grinding bass, bit-crushed | Clanks, glitch stutters in time with the music, and crunchy blasts; wall kills, arrivals, and letter and ship jingles land on the beat |
+| **Lo-fi** | Swung, dusty beats, electric piano, and a soft flute lead, on wobbly tape | Muted wood blocks, soft chords, and muffled thumps; letter and ship chords land on the swung beat |
+
+Every soundtrack works the same way:
+
+- **Effects** follow the action. Ship bumps depend on what you hit and are louder for harder hits, and Koules knocking together sound quieter. Wall kills, black-hole swallows, magnetic-hole collapses, and explosions each have their own sound. Each letter sounds different when it returns from a wall and when it is collected. Arrival rings warn as they appear and sound again when they land, and the engine sounds while you thrust. Effects pan with their position in the arena, and each one is rate-limited so a crowded sector never turns into noise.
+- **Effects play in the music's key.** Each note comes from the chord the music is playing, so the same bump sounds different as the chords change; harder hits take higher notes and heavier objects lower ones. Only the shield dropping and menu clicks keep a fixed pitch, and two sounds clash on purpose: Chiptune's black-hole warning and Resonance's lost-ship gong. With the music off, effects use the soundtrack's home key. Sounds that land on the beat wait at most about a sixteenth note, and outside Acid pulse, ship bumps and other collisions sound at once.
+- **Music** has a title theme for the menus and transmissions. Three flight themes rotate every ten sectors (1–10, 11–20, 21–30, then again), and sector 100 has its own boss theme.
+- **Flight music builds with the danger.** Layers join once reinforcements start arriving; when the crowd reaches eight; when a lunatic, inspector, magnetic hole, or tether is in play; or when only two Koules remain. Your last ship brings the most intense layer. Changes land on bar lines, and the music calms down one layer at a time.
+- **Jingles** mark launching a sector, clearing it, losing it, and completing the mission. Pausing muffles the music.
+
+To audition everything by ear, visit `http://localhost:3000/sounds.html`. It plays every soundtrack's effect variants, each song at each intensity, and the jingles through the game's own mixer.
+
 ## Story transmissions
 
 A new perspective crawl opens the game over the Three.js starfield. Its original script revisits the Dark Applepolisher and Earth’s deeply underfunded pilots. Shorter flight-control transmissions appear before sectors **1, 3, 7, 10, 14, 20, 21, 30, 32, 41, 51, 61, 71, 81, 91, and 100**, introducing each new threat and letter just before it appears. Several retell the original’s own briefings: SUBWAY’s thieves, the lost+found method, the escaped lunatics, and the Mighty Mega Super Ultra HEAVY Dark Applepolisher. A final transmission follows the Applepolisher’s destruction.
@@ -175,7 +201,15 @@ src/rendering/ThreeRenderer.js   Three.js scene, meshes, effects, and disposal
 src/rendering/ParticleField.js   Spark buffer for explosions, exhaust, and arrival clouds
 src/rendering/smoke.js           Browser smoke-page diagnostics
 src/input/InputManager.js       Keyboard controls and input cleanup
-src/audio/AudioManager.js       Procedural Web Audio effects
+src/audio/AudioManager.js       Mixer, effect rate limits, engine sound, and soundtrack switching
+src/audio/synth.js              Oscillator, pulse, FM, and noise voices
+src/audio/fx.js                 Reverb, echo, chorus, tape wow, drive, and bit-crush chains
+src/audio/music.js              Song format: chords, patterns, melodies, and shared jingles
+src/audio/MusicPlayer.js        Look-ahead music sequencer with intensity layers
+src/audio/styles/               The seven soundtracks: instruments, songs, and effect recipes
+src/audio/cue.js                Which song plays, and how intensely
+src/audio/soundboard.js         The /sounds.html audition page
+src/ui/settings.js              Remembered sound, music, and soundtrack choices
 src/ui/MenuSystem.js            Menu visibility and focus
 src/ui/StorySystem.js           Narrative playback, skipping, and reading mode
 src/ui/storyContent.js          Opening and milestone transmission scripts
@@ -193,14 +227,14 @@ Slow frames advance the full elapsed simulation time, preserving movement and tu
 
 ```sh
 npm test                         # Node's built-in simulation tests
-npx playwright install chromium  # One-time browser installation
+npx playwright install chromium webkit  # One-time browser installation
 npm run test:browser             # Real browser rendering and interaction tests
 npm run build
 ```
 
-Browser tests build the game, then start development and production preview servers on ports 3000 and 4173. They cover progression gates, arrival warnings, countdowns, crawls, reading mode, frozen transitions, menus, saved progress, controls, pause/restart, debug labels, audio toggling, progression, later threats, the finale, difficulty, resizing, GPU cleanup, and `/test.html`. Production tests also verify the built site and offline export. Screenshots are written to the ignored `test-results/` directory.
+Browser tests build the game, then start development and production preview servers on ports 3000 and 4173. They run in Chromium; the audio checks also run in WebKit, Safari's engine. They cover progression gates, arrival warnings, countdowns, crawls, reading mode, frozen transitions, menus, saved progress, controls, pause/restart, debug labels, sound and music switches, the soundtrack picker, offline renders of every soundtrack's sounds and levels, game events sounding in every soundtrack, effects following the music's key, beat, and tempo, sound starting in Safari, the sound-check page, progression, later threats, the finale, difficulty, resizing, GPU cleanup, and `/test.html`. Production tests also verify the built site and offline export. Screenshots are written to the ignored `test-results/` directory.
 
-For a manual rendering check, visit `http://localhost:3000/test.html`; it reports whether the shared Three.js scene rendered. Inspect the browser console for errors and check thrust, rotation, braking, hazards, scoring, ships, shields, and progression after gameplay changes.
+For a manual rendering check, visit `http://localhost:3000/test.html`; it reports whether the shared Three.js scene rendered. For a listening check, visit `http://localhost:3000/sounds.html`. Inspect the browser console for errors and check thrust, rotation, braking, hazards, scoring, ships, shields, and progression after gameplay changes.
 
 ## Credits and license
 

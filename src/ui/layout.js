@@ -3,7 +3,11 @@ export const layout = `
     <header class="masthead">
       <a class="brand" href="./" aria-label="KoulesII home"><span class="brand-mark" aria-hidden="true">◉</span> KOULES<span>II</span></a>
       <span class="edition">ORBITAL PHYSICS / THREE.JS</span>
-      <button id="toggle-audio" class="quiet-button" aria-pressed="false">Sound on</button>
+      <div class="audio-toggles">
+        <label class="soundtrack-picker"><span>Soundtrack</span><select id="soundtrack" aria-label="Soundtrack"></select></label>
+        <button id="toggle-audio" class="quiet-button" aria-pressed="false">Sound on</button>
+        <button id="toggle-music" class="quiet-button" aria-pressed="false">Music on</button>
+      </div>
     </header>
     <section class="arena-heading" aria-label="Mission status">
       <div><span class="eyebrow">DEEP SPACE / SURVIVAL SIMULATION</span><h1>A delicate balance.</h1></div>
@@ -26,11 +30,21 @@ export const layout = `
             <div class="mission-rules"><span><i class="ball-dot"></i> Clear the arena</span><span><i class="danger-dot"></i> Walls are deadly</span></div>
             <button id="resume-game" class="primary-button hidden">Resume flight <span>↗</span></button>
             <div class="flight-settings">
-              <label class="setting-label" for="control-mode">STEERING <select id="control-mode"><option value="direct">Direct — point</option><option value="rotate">Rotate — turn</option></select></label>
-              <label class="setting-label" for="difficulty">DIFFICULTY <select id="difficulty"><option value="very-hard">Very hard</option><option value="hard">Hard</option><option value="medium" selected>Medium (original)</option><option value="easy">Easy</option><option value="very-easy">Very easy</option></select></label>
+              <fieldset class="setting-group">
+                <legend class="setting-label">STEERING</legend>
+                <div id="control-mode" class="segmented"><label><input type="radio" name="control-mode" value="direct" checked><span>Direct — point</span></label><label><input type="radio" name="control-mode" value="rotate"><span>Rotate — turn</span></label></div>
+              </fieldset>
+              <fieldset class="setting-group">
+                <legend class="setting-label">DIFFICULTY <span class="setting-hint">· MEDIUM IS THE ORIGINAL</span></legend>
+                <div id="difficulty" class="segmented"><label><input type="radio" name="difficulty" value="very-hard"><span>Very hard</span></label><label><input type="radio" name="difficulty" value="hard"><span>Hard</span></label><label><input type="radio" name="difficulty" value="medium" checked><span>Medium</span></label><label><input type="radio" name="difficulty" value="easy"><span>Easy</span></label><label><input type="radio" name="difficulty" value="very-easy"><span>Very easy</span></label></div>
+              </fieldset>
             </div>
             <div class="launch-row">
-              <select id="start-sector" class="hidden" aria-label="Starting sector"><option value="1">Sector 1</option></select>
+              <div id="start-sector" class="sector-stepper hidden">
+                <button type="button" class="step-button" data-step="-1" aria-label="Earlier sector">−</button>
+                <label><span>SECTOR</span><input id="start-sector-input" type="number" inputmode="numeric" min="1" max="1" value="1" aria-label="Starting sector"></label>
+                <button type="button" class="step-button" data-step="1" aria-label="Later sector">+</button>
+              </div>
               <button id="start-game" class="primary-button">Launch mission <span>↗</span></button>
             </div>
             <button id="show-controls" class="secondary-button">Flight manual / controls</button>
