@@ -4,6 +4,15 @@ All notable changes to KoulesII are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [2026-12-22]
+
+### Added
+- Sparks modeled on the original’s point effects, drawn in one batch. Deaths explode into one spark per square pixel of the object at original size (about 200 for a ball, 800 for a heavy ball, and 600 for a ship) that fly up to 450 arena units per second and last up to 4.4 seconds. Thrusting ships spray an exhaust plume, and arrivals gather a cloud of sparks onto their landing point during the two-second warning. A ball returning as a letter flashes in its letter color instead of exploding.
+- Bump points from the original cooperative game: every 25 Hz tick a ship touches a ball or another ship pays 1 point.
+
+### Changed
+- Ships, balls, and black holes are 1.5× larger, matching the scale the 960 × 720 arena already applies to speed and bump strength. The arena is now as crowded relative to its objects as the original 640 × 460 field, and walls are as close.
+
 ## [2026-12-21]
 
 ### Added

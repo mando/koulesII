@@ -1,9 +1,12 @@
+import { WORLD_SCALE } from "./world.js";
+
 // One outline defines the rendered ship and its contact boundary. Coordinates
 // match the mesh: the nose points up before conversion to simulation space.
+// The outline is drawn in original 640-wide units and scales with the arena.
 export const SHIP_OUTLINE = [
   { x: 0, y: 16 }, { x: -11, y: -11 }, { x: 0, y: -6 }, { x: 11, y: -11 },
-];
-export const SHIP_BEVEL_SIZE = 0.8;
+].map(({ x, y }) => ({ x: x * WORLD_SCALE, y: y * WORLD_SCALE }));
+export const SHIP_BEVEL_SIZE = 0.8 * WORLD_SCALE;
 
 // Match the extrusion's outer bevel, including its capped corner miters.
 const SHIP_HULL = SHIP_OUTLINE.map((point, i) => {

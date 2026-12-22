@@ -2,7 +2,7 @@
 
 A top-down physics space game inspired by Jan Hubička’s original Koules (1995), rewritten with Three.js. Pilot a small rocket, push pursuing balls into black holes, and survive an arena whose walls destroy everything they touch. Play solo or share a keyboard with up to five pilots.
 
-The arena uses an orthographic camera, lit 3D ships and faceted balls, animated accretion rings, a starfield, and particle explosions. Gameplay stays on a two-dimensional plane.
+The arena uses an orthographic camera, lit 3D ships and faceted balls, animated accretion rings, and a starfield. Sparks follow the original’s point effects: explosions that spray across the arena, exhaust plumes behind thrusting ships, and clouds that gather onto each arrival. Gameplay stays on a two-dimensional plane.
 
 ## Run locally
 
@@ -63,6 +63,9 @@ Each pickup is worth **10 points**. The collected ball becomes ordinary again; i
 | Absorbed by a black hole | 10 points | 20 points |
 | Destroyed at a wall | 5 points | 10 points |
 | Letter ball collected | 10 points | — |
+| Ship in contact, per 25 Hz tick | 1 point | 1 point |
+
+As in the original cooperative game, every tick a ship touches a ball or another ship pays a point: a quick bump earns one, and holding a push keeps earning them. Black holes pay nothing for contact.
 
 ### Ships and shields
 
@@ -79,7 +82,8 @@ Movement is tuned to Koules 1.4’s Medium settings, converted from its 25 Hz si
 
 - Rotation (rotate steering): **250° per second**. Direct steering changes heading instantly, as the original keyboard mode did.
 - Passive drag: retains **80% of velocity every 40 ms**; speed halves in about **0.124 seconds**.
-- Base sustained thrust: approaches **180 arena units per second** in the **960 × 720** logical arena, scaled from the original’s 640-wide field. There is no hard cap; collision bursts can travel faster.
+- Arena scale: the **960 × 720** logical arena is the original’s 640-wide field scaled **1.5×**. Object sizes scale with it (ship radius 21, small ball 12, heavy ball 24, black hole 18, from the original 14, 8, 16, and 12), so Koules crowd each other and the walls are as close as in the original.
+- Base sustained thrust: approaches **180 arena units per second**, scaled from the original. There is no hard cap; collision bursts can travel faster.
 - Thrust response: matches the original’s thrust-then-drag-then-move ordering, including its first movement from rest. Fractional ticks preserve that response with smooth rendering and collision detection.
 - Impacts: strong mass-ratio repulsion based on the original `GUMM = 20`, including bumps between stationary overlapping objects. Bump strength is calibrated to the original coasting distance under drag. Routine mass transfer is disabled.
 - Starting mass: the original sector assistance gives a first-sector ship **5.33 mass** instead of the unassisted base **4**, making opening shoves stronger with less recoil. The bonus varies through sector 25 and ends at sector 26.
@@ -106,7 +110,7 @@ The base reinforcement grace period shrinks from **24 seconds in sector 2**, to 
 
 Fast clears advance immediately; there is no mandatory wait for additional waves.
 
-The arena footer shows the countdown and when reinforcements are active. Pulsing rings mark arrivals **two seconds in advance**. An occupied arrival point cancels that spawn instead of materializing a hazard on top of a ship. Pending enemy balls count toward clearing the sector; pending holes do not. Pausing and story transmissions freeze timers, while a sector restart resets them.
+The arena footer shows the countdown and when reinforcements are active. Pulsing rings mark arrivals **two seconds in advance**, while a cloud of sparks gathers onto each arrival point. An occupied arrival point cancels that spawn instead of materializing a hazard on top of a ship. Pending enemy balls count toward clearing the sector; pending holes do not. Pausing and story transmissions freeze timers, while a sector restart resets them.
 
 Only implemented enemy types are scheduled. The original’s later special-enemy stages and final APPLE encounter remain unimplemented; sectors 100 onward currently retain sector 99’s bounded pacing instead of providing the original finale.
 
@@ -129,9 +133,11 @@ index.html                      Main Vite entry
 koules-standalone.html           Alternate development entry
 src/main.js                     Application, HUD, and lifecycle
 src/game/GameEngine.js           Rendering-independent physics and rules
+src/game/world.js                Arena size and its scale from the original
 src/game/collisions.js           Shared ship outline and hull contact geometry
 src/game/progression.js          Original sector gates, counts, and reinforcement rules
 src/rendering/ThreeRenderer.js   Three.js scene, meshes, effects, and disposal
+src/rendering/ParticleField.js   Spark buffer for explosions, exhaust, and arrival clouds
 src/rendering/smoke.js           Browser smoke-page diagnostics
 src/input/InputManager.js       Five keyboard schemes and input cleanup
 src/audio/AudioManager.js       Procedural Web Audio effects
@@ -144,7 +150,7 @@ scripts/build-standalone.mjs    Single-file offline export
 tests/                          Simulation and browser regression tests
 ```
 
-Every entry point runs the same game. The simulation uses a fixed 120 Hz timestep, fractional original movement ticks with exact velocity decay, and adaptive motion increments for fast collisions; rendering runs at the browser’s refresh rate. Logical arena dimensions are 960 × 720, with a 4:3 canvas that scales to fit the viewport. Resizing does not move objects or reset progress. Removed meshes, materials, label textures, and particles release their GPU resources.
+Every entry point runs the same game. The simulation uses a fixed 120 Hz timestep, fractional original movement ticks with exact velocity decay, and adaptive motion increments for fast collisions; rendering runs at the browser’s refresh rate. Logical arena dimensions are 960 × 720, with a 4:3 canvas that scales to fit the viewport. Resizing does not move objects or reset progress. Removed meshes, materials, and label textures release their GPU resources. Sparks live in one preallocated buffer drawn in a single batch; when it is full, new sparks replace the oldest, as in the original.
 
 Slow frames advance the full elapsed simulation time, preserving movement and turn rates. Paused time is excluded when a mission resumes.
 

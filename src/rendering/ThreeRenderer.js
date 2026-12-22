@@ -1,6 +1,8 @@
 import * as THREE from "three";
-import { WORLD, PLAYER_COLORS, LETTER_COLORS } from "../game/GameEngine.js";
+import { WORLD, PLAYER_COLORS, LETTER_COLORS, OBJECT_RADII } from "../game/GameEngine.js";
+import { WORLD_SCALE } from "../game/world.js";
 import { SHIP_OUTLINE, SHIP_BEVEL_SIZE, SHIP_BOUNDING_RADIUS } from "../game/collisions.js";
+import { ParticleField } from "./ParticleField.js";
 
 function disposeObject(root) {
   root.traverse((object) => {
@@ -14,7 +16,21 @@ function disposeObject(root) {
   root.removeFromParent();
 }
 
-const SHIP_SHIELD_RADIUS = SHIP_BOUNDING_RADIUS + 6;
+const S = WORLD_SCALE;
+const SHIP_SHIELD_RADIUS = SHIP_BOUNDING_RADIUS + 4 * S;
+
+// Koules 1.4 effects, converted from its 25 Hz ticks and 640-wide pixels.
+const TICK = 1 / 25;
+const PIXELS_PER_TICK = S / TICK;
+const SPARK_CAPACITY = 8192;
+const SPARK_SIZE = 2.6 * S;
+// Thrust sprays five sparks a tick backwards within ±22°, for 10 ticks.
+const EXHAUST_RATE = 5 / TICK;
+const EXHAUST_SPREAD = 22 * Math.PI / 180;
+const EXHAUST_COLOR = 0xffc061;
+// Explosions and arrival clouds use one spark per square pixel of the object.
+const sparkCount = (radius) => Math.ceil(Math.PI * (radius / S) ** 2);
+const SPAWN_COLORS = { hole: 0xff9070, ball_large: 0xffcf70, ball_small: 0x8cdaec };
 
 function ring(radius, color, opacity = 1) {
   const points = Array.from({ length: 96 }, (_, i) => {
@@ -42,9 +58,9 @@ export class ThreeRenderer {
     this.camera.position.set(WORLD.width / 2, WORLD.height / 2, 1000);
     this.views = new Map();
     this.spawnViews = new Map();
-    this.particles = [];
+    this.particles = new ParticleField(SPARK_CAPACITY, WORLD);
+    this.scene.add(this.particles.points);
     this.time = 0;
-    this.particleGeometry = new THREE.IcosahedronGeometry(1.4, 0);
     this.scene.add(new THREE.AmbientLight(0xc6dcff, 2));
     const key = new THREE.DirectionalLight(0xe4efff, 3);
     key.position.set(200, 600, 500);
@@ -62,6 +78,7 @@ export class ThreeRenderer {
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
     this.renderer.setSize(width, height, false);
+    this.particles.setScale(SPARK_SIZE, Math.min(width / WORLD.width, height / WORLD.height));
   }
 
   createArena() {
@@ -102,15 +119,15 @@ export class ThreeRenderer {
       SHIP_OUTLINE.slice(1).forEach(({ x, y }) => shape.lineTo(x, y));
       shape.closePath();
       body.add(new THREE.Mesh(
-        new THREE.ExtrudeGeometry(shape, { depth: 5, bevelEnabled: true, bevelSize: SHIP_BEVEL_SIZE, bevelThickness: 0.8, bevelSegments: 1, steps: 1 }),
+        new THREE.ExtrudeGeometry(shape, { depth: 5 * S, bevelEnabled: true, bevelSize: SHIP_BEVEL_SIZE, bevelThickness: 0.8 * S, bevelSegments: 1, steps: 1 }),
         new THREE.MeshStandardMaterial({ color: PLAYER_COLORS[obj.playerId], metalness: 0.45, roughness: 0.35, emissive: PLAYER_COLORS[obj.playerId], emissiveIntensity: 0.15 }),
       ));
-      const cockpit = new THREE.Mesh(new THREE.SphereGeometry(3, 12, 8), new THREE.MeshStandardMaterial({ color: 0xe5f9ff, emissive: 0x74d9ff, emissiveIntensity: 0.6 }));
-      cockpit.position.set(0, 3, 6);
+      const cockpit = new THREE.Mesh(new THREE.SphereGeometry(3 * S, 12, 8), new THREE.MeshStandardMaterial({ color: 0xe5f9ff, emissive: 0x74d9ff, emissiveIntensity: 0.6 }));
+      cockpit.position.set(0, 3 * S, 6 * S);
       body.add(cockpit);
-      const flame = new THREE.Mesh(new THREE.ConeGeometry(3.5, 18, 12), new THREE.MeshBasicMaterial({ color: 0x8beaff, transparent: true, opacity: 0.85 }));
+      const flame = new THREE.Mesh(new THREE.ConeGeometry(3.5 * S, 18 * S, 12), new THREE.MeshBasicMaterial({ color: 0x8beaff, transparent: true, opacity: 0.85 }));
       flame.rotation.z = Math.PI;
-      flame.position.set(0, -17, 2);
+      flame.position.set(0, -17 * S, 2 * S);
       flame.visible = false;
       body.add(flame);
       root.userData.flame = flame;
@@ -119,13 +136,14 @@ export class ThreeRenderer {
       shield.visible = false;
       root.add(shield);
       root.userData.shield = shield;
+      root.userData.exhaust = 0;
     } else if (obj.type === "hole") {
       const disc = new THREE.Mesh(new THREE.CircleGeometry(obj.radius, 48), new THREE.MeshBasicMaterial({ color: 0x000104 }));
       disc.position.z = 3;
       body.add(disc);
-      const accretion = new THREE.Mesh(new THREE.TorusGeometry(obj.radius + 5, 1.7, 8, 80), new THREE.MeshBasicMaterial({ color: 0xffb766 }));
+      const accretion = new THREE.Mesh(new THREE.TorusGeometry(obj.radius + 5 * S, 1.7 * S, 8, 80), new THREE.MeshBasicMaterial({ color: 0xffb766 }));
       body.add(accretion);
-      const outer = new THREE.Mesh(new THREE.TorusGeometry(obj.radius + 11, 0.7, 6, 80), new THREE.MeshBasicMaterial({ color: 0xf1784d, transparent: true, opacity: 0.65 }));
+      const outer = new THREE.Mesh(new THREE.TorusGeometry(obj.radius + 11 * S, 0.7 * S, 6, 80), new THREE.MeshBasicMaterial({ color: 0xf1784d, transparent: true, opacity: 0.65 }));
       outer.rotation.x = 0.65;
       outer.position.z = 2;
       body.add(outer);
@@ -201,8 +219,11 @@ export class ThreeRenderer {
       view.position.set(obj.x, WORLD.height - obj.y, 0);
       view.userData.body.rotation.z = -obj.rotation;
       if (obj.type === "rocket") {
-        view.userData.flame.visible = engine.gameState === "running" && obj.thrusting;
+        const thrusting = engine.gameState === "running" && obj.thrusting;
+        view.userData.flame.visible = thrusting;
         view.userData.flame.scale.y = 0.8 + Math.sin(this.time * 45) * 0.25;
+        if (thrusting) this.sprayExhaust(view, obj, seconds);
+        else view.userData.exhaust = 0;
         const { shield } = view.userData;
         shield.visible = obj.shield > 0;
         // Pulse steadily, then flicker through the final second.
@@ -225,8 +246,29 @@ export class ThreeRenderer {
         this.views.delete(id);
       }
     }
-    this.updateParticles(engine.gameState === "paused" ? 0 : seconds);
+    this.particles.update(engine.gameState === "paused" ? 0 : seconds);
     this.syncSpawnWarnings(engine.pendingSpawns);
+  }
+
+  sprayExhaust(view, ship, seconds) {
+    // Sparks leave the nozzle at random points through the frame, so the
+    // stream stays smooth at any frame rate.
+    view.userData.exhaust += seconds * EXHAUST_RATE;
+    const nozzle = -6 * S;
+    for (; view.userData.exhaust >= 1; view.userData.exhaust--) {
+      const heading = ship.rotation + (Math.random() * 2 - 1) * EXHAUST_SPREAD;
+      // The source fires sparks back at ten times the pilot's thrust, scaled
+      // by a random 0–2, so A upgrades lengthen the plume.
+      const speed = 9 * ship.acceleration * Math.random() * 2 * PIXELS_PER_TICK;
+      const vx = -Math.sin(heading) * speed;
+      const vy = -Math.cos(heading) * speed;
+      const age = Math.random() * seconds;
+      this.particles.emit(
+        ship.x + Math.sin(ship.rotation) * nozzle + vx * age,
+        WORLD.height - ship.y + Math.cos(ship.rotation) * nozzle + vy * age,
+        -2, vx, vy, 10 * TICK - age, EXHAUST_COLOR, 0.55 + Math.random() * 0.45,
+      );
+    }
   }
 
   syncSpawnWarnings(spawns) {
@@ -236,19 +278,19 @@ export class ThreeRenderer {
       let marker = this.spawnViews.get(spawn.id);
       if (!marker) {
         marker = new THREE.Group();
-        const radius = spawn.type === "rocket" ? SHIP_SHIELD_RADIUS : spawn.type === "ball_large" ? 22 : 18;
-        const color = spawn.type === "rocket" ? PLAYER_COLORS[spawn.playerId] :
-          spawn.type === "hole" ? 0xff9070 : spawn.type === "ball_large" ? 0xffcf70 : 0x8cdaec;
+        const radius = spawn.type === "rocket" ? SHIP_SHIELD_RADIUS : OBJECT_RADII[spawn.type] + 6 * S;
+        const color = spawn.type === "rocket" ? PLAYER_COLORS[spawn.playerId] : SPAWN_COLORS[spawn.type];
         const circle = ring(radius, color, 0.8);
         marker.add(circle);
         const cross = new THREE.BufferGeometry().setFromPoints([
-          new THREE.Vector3(-4, 0, 0), new THREE.Vector3(4, 0, 0),
-          new THREE.Vector3(0, -4, 0), new THREE.Vector3(0, 4, 0),
+          new THREE.Vector3(-4 * S, 0, 0), new THREE.Vector3(4 * S, 0, 0),
+          new THREE.Vector3(0, -4 * S, 0), new THREE.Vector3(0, 4 * S, 0),
         ]);
         marker.add(new THREE.LineSegments(cross, new THREE.LineBasicMaterial({ color })));
         marker.userData.circle = circle;
         this.scene.add(marker);
         this.spawnViews.set(spawn.id, marker);
+        this.gatherCloud(spawn, color);
       }
       marker.position.set(spawn.x, WORLD.height - spawn.y, 15);
       marker.visible = !this.cinematic;
@@ -260,31 +302,50 @@ export class ThreeRenderer {
     }
   }
 
-  createExplosion({ x, y, color, count }) {
-    for (let i = 0; i < count; i++) {
-      const mesh = new THREE.Mesh(this.particleGeometry, new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false }));
-      mesh.position.set(x, WORLD.height - y, 12);
-      const angle = Math.random() * Math.PI * 2;
-      const speed = 30 + Math.random() * 100;
-      this.scene.add(mesh);
-      this.particles.push({ mesh, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, life: 0.7 });
+  gatherCloud(spawn, color) {
+    // As in creators_points(), sparks start across the middle of the arena and
+    // converge over the warning, forming a disc where the arrival will land.
+    const radius = OBJECT_RADII[spawn.type];
+    const span = Math.min(WORLD.width, WORLD.height) / 2;
+    const time = Math.max(spawn.remaining, TICK);
+    const target = { x: spawn.x, y: WORLD.height - spawn.y };
+    for (let i = sparkCount(radius); i > 0; i--) {
+      let dx;
+      let dy;
+      do {
+        dx = (Math.random() * 2 - 1) * span;
+        dy = (Math.random() * 2 - 1) * span;
+      } while (dx * dx + dy * dy > span * span);
+      const shrink = radius / span * 0.9;
+      const x = WORLD.width / 2 + dx;
+      const y = WORLD.height / 2 + dy;
+      this.particles.emit(x, y, 14,
+        (target.x + dx * shrink - x) / time, (target.y + dy * shrink - y) / time,
+        time, color, 0.5 + Math.random() * 0.5);
     }
   }
 
-  updateParticles(seconds) {
-    this.particles = this.particles.filter((particle) => {
-      particle.life -= seconds;
-      particle.mesh.visible = !this.cinematic;
-      if (particle.life <= 0) {
-        particle.mesh.removeFromParent();
-        particle.mesh.material.dispose();
-        return false;
+  createExplosion({ kind = "explosion", x, y, radius = OBJECT_RADII.ball_small, color }) {
+    const y3 = WORLD.height - y;
+    if (kind === "spark") {
+      // A short flash for letters: they are pickups, not deaths.
+      for (let i = 0; i < 48; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = (20 + Math.random() * 140) * S;
+        this.particles.emit(x, y3, 12, Math.cos(angle) * speed, Math.sin(angle) * speed,
+          0.25 + Math.random() * 0.45, color, 0.6 + Math.random() * 0.5);
       }
-      particle.mesh.position.x += particle.vx * seconds;
-      particle.mesh.position.y += particle.vy * seconds;
-      particle.mesh.material.opacity = particle.life / 0.7;
-      return true;
-    });
+      return;
+    }
+    // explosion(): sparks evenly spaced around the circle, each at a random
+    // speed of up to 12 pixels a tick, lasting 10 to 110 ticks.
+    const count = sparkCount(radius);
+    for (let i = 0; i < count; i++) {
+      const angle = i / count * Math.PI * 2;
+      const speed = (Math.random() * 3096 + 10) / 256 * PIXELS_PER_TICK;
+      this.particles.emit(x, y3, 12, Math.cos(angle) * speed, Math.sin(angle) * speed,
+        (10 + Math.random() * 100) * TICK, color, 0.45 + Math.random() * 0.75);
+    }
   }
 
   clear() {
@@ -292,8 +353,7 @@ export class ThreeRenderer {
     this.views.clear();
     this.spawnViews.forEach(disposeObject);
     this.spawnViews.clear();
-    this.particles.forEach(({ mesh }) => { mesh.removeFromParent(); mesh.material.dispose(); });
-    this.particles = [];
+    this.particles.clear();
   }
 
   setCinematic(active) {
@@ -301,7 +361,7 @@ export class ThreeRenderer {
     this.arena.visible = !active;
     this.views.forEach((view) => { view.visible = !active; });
     this.spawnViews.forEach((view) => { view.visible = !active; });
-    this.particles.forEach(({ mesh }) => { mesh.visible = !active; });
+    this.particles.points.visible = !active;
   }
 
   render() {
@@ -312,8 +372,8 @@ export class ThreeRenderer {
     this.renderer.setAnimationLoop(null);
     this.resizeObserver.disconnect();
     this.clear();
+    this.particles.dispose();
     disposeObject(this.scene);
-    this.particleGeometry.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }

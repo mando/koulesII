@@ -421,8 +421,8 @@ test("walls award 5/10 points and destroy the whole collision radius", () => {
   const { engine } = fixture();
   emptyArena(engine);
   engine.random = () => 0.999; // No letter returns from these knockouts.
-  const small = engine.createGameObject({ type: "ball_small", x: 8, y: 100, vx: -300 });
-  const large = engine.createGameObject({ type: "ball_large", x: 16, y: 200, vx: -300 });
+  const small = engine.createGameObject({ type: "ball_small", x: 8 * WORLD_SCALE, y: 100, vx: -300 });
+  const large = engine.createGameObject({ type: "ball_large", x: 16 * WORLD_SCALE, y: 200, vx: -300 });
   engine.updatePhysics(PHYSICS_STEP);
   assert.equal(small.live, false);
   assert.equal(large.live, false);
@@ -433,7 +433,7 @@ test("collisions apply original mass-ratio repulsion without transferring mass",
   for (const speed of [0, 100]) {
     const { engine } = fixture();
     const ship = engine.createGameObject({ type: "rocket", playerId: 0, x: 100, y: 100, vx: speed, rotation: Math.PI / 2 });
-    const ball = engine.createGameObject({ type: "ball_small", x: 120, y: 100 });
+    const ball = engine.createGameObject({ type: "ball_small", x: 100 + 20 * WORLD_SCALE, y: 100 });
     engine.handleCollision(ship, ball);
     close(ship.mass, 4);
     close(ball.mass, 3);
@@ -463,7 +463,7 @@ test("opening mass assistance enables a knockout from the scaled original 90-uni
     engine.random = () => 0.999; // Keep drops from obscuring the knockout.
     const mass = assisted ? getStartingShipMass(1) : 4;
     const ship = engine.createGameObject({
-      type: "rocket", playerId: 0, x: WORLD.width - 90 * WORLD_SCALE - 20, y: WORLD.height / 2,
+      type: "rocket", playerId: 0, x: WORLD.width - 110 * WORLD_SCALE, y: WORLD.height / 2,
       mass, baseMass: mass, vx: BASE_CRUISE_SPEED, rotation: Math.PI / 2,
     });
     const ball = engine.createGameObject({
@@ -473,8 +473,9 @@ test("opening mass assistance enables a knockout from the scaled original 90-uni
     for (let i = 0; i < 60; i++) engine.update(PHYSICS_STEP);
     assert.equal(ball.live, !assisted);
     assert.equal(ship.live, true);
-    // Wall knockout, sector bonus, and 20 points for each of the five ships left.
-    assert.equal(engine.score, assisted ? 5 + 100 + 5 * 20 : 0);
+    // The bump, then the wall knockout, sector bonus, and 20 points for each
+    // of the five ships left.
+    assert.equal(engine.score, 1 + (assisted ? 5 + 100 + 5 * 20 : 0));
   }
 });
 

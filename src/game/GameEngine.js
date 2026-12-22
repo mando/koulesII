@@ -2,7 +2,8 @@
 import { getSectorPlan, getStartingShipMass, SPAWN_WARNING_SECONDS, MAX_LIVE_OBJECTS } from "./progression.js";
 import { getContact, touchesWall, SHIP_BOUNDING_RADIUS } from "./collisions.js";
 import { selectKouleTarget, getKouleSteering } from "./steering.js";
-export const WORLD = { width: 960, height: 720 };
+import { WORLD, WORLD_SCALE } from "./world.js";
+export { WORLD };
 export const PHYSICS_STEP = 1 / 120;
 export const PLAYER_COLORS = [0x54c7ff, 0xff6b7c, 0x89e6a4, 0xffcf70, 0xc49bff];
 export const LETTER_COLORS = { A: 0x62ed96, M: 0x54b6ff };
@@ -13,7 +14,6 @@ export const CONTROL_MODES = ["direct", "rotate"];
 // original steady speed and exponential decay while retaining 120 Hz integration.
 const ORIGINAL_HZ = 25;
 const ORIGINAL_DRAG = 0.8;
-const WORLD_SCALE = WORLD.width / 640;
 const DAMPING_RATE = -Math.log(ORIGINAL_DRAG) * ORIGINAL_HZ;
 const CRUISE_SPEED = 1.2 * ORIGINAL_DRAG / (1 - ORIGINAL_DRAG) * ORIGINAL_HZ * WORLD_SCALE;
 const THRUST_ACCELERATION = CRUISE_SPEED * DAMPING_RATE;
@@ -42,13 +42,23 @@ const SECTOR_CLEAR_BONUS = 100;
 // shield runs out: 100 ticks at sector start and 200 after a replacement arrives.
 export const START_SHIELD_SECONDS = 100 / 25;
 export const ARRIVAL_SHIELD_SECONDS = 200 / 25;
+// Cooperative Koules pays a point for every tick a ship touches something.
+const BUMP_POINTS = 1;
 const SHIP_START_CLEARANCE = 150;
 const CREW_START_SPACING = 130;
+// koules.h radii (ROCKET 14, BALL 8, BBALL 16, HOLE 12), scaled with the arena
+// so objects fill it as densely as they filled the original.
+export const OBJECT_RADII = {
+  rocket: 14 * WORLD_SCALE,
+  ball_small: 8 * WORLD_SCALE,
+  ball_large: 16 * WORLD_SCALE,
+  hole: 12 * WORLD_SCALE,
+};
 const TYPES = {
-  rocket: { radius: 14, mass: 4 },
-  ball_small: { radius: 8, mass: 3 },
-  ball_large: { radius: 16, mass: 8 },
-  hole: { radius: 12, mass: 100 },
+  rocket: { radius: OBJECT_RADII.rocket, mass: 4 },
+  ball_small: { radius: OBJECT_RADII.ball_small, mass: 3 },
+  ball_large: { radius: OBJECT_RADII.ball_large, mass: 8 },
+  hole: { radius: OBJECT_RADII.hole, mass: 100 },
 };
 
 const isBallSpawn = (spawn) => spawn.type.startsWith("ball_");
@@ -78,6 +88,8 @@ export class GameEngine {
     this.sectorElapsed = 0;
     this.sectorTicks = 0;
     this.spawnAccumulator = 0;
+    this.bumpClock = 0;
+    this.bumpContacts = new Set();
     this.pressureKey = null;
     this.sectorPlan = getSectorPlan(this.level, this.playerCount);
   }
@@ -115,6 +127,8 @@ export class GameEngine {
     this.sectorElapsed = 0;
     this.sectorTicks = 0;
     this.spawnAccumulator = 0;
+    this.bumpClock = 0;
+    this.bumpContacts.clear();
     this.pressureKey = null;
     this.sectorPlan = getSectorPlan(this.level, this.playerCount);
     this.accumulator = 0;
@@ -286,6 +300,12 @@ export class GameEngine {
       this.updatePhysics(delta);
       this.checkCollisions();
       remaining -= delta;
+      // Bump points count contacts per original 25 Hz tick, not per substep.
+      this.bumpClock += delta;
+      if (this.bumpClock + 1e-10 >= 1 / ORIGINAL_HZ) {
+        this.bumpClock -= 1 / ORIGINAL_HZ;
+        this.bumpContacts.clear();
+      }
     }
     this.checkGameState();
     if (this.gameState === "running") this.updateReinforcements(seconds);
@@ -456,6 +476,7 @@ export class GameEngine {
     // A ship collects a letter ball on contact, then bumps it like any Koule.
     const ship = a.type === "rocket" ? a : b.type === "rocket" ? b : null;
     const ball = ship === a ? b : a;
+    if (ship) this.scoreBump(a, b);
     if (ship && ball.upgrade) this.collectLetter(ship, ball);
     const { nx, ny, overlap } = contact;
     // A shielded ship holds its position: the other object takes the whole
@@ -480,6 +501,15 @@ export class GameEngine {
     this.playSound("collision");
   }
 
+  scoreBump(a, b) {
+    // As in the source's colisions(), each ship contact pays once per tick:
+    // a quick bump earns a point, and holding a push keeps earning them.
+    const key = a.id < b.id ? `${a.id}:${b.id}` : `${b.id}:${a.id}`;
+    if (this.bumpContacts.has(key)) return;
+    this.bumpContacts.add(key);
+    this.addScore(BUMP_POINTS);
+  }
+
   collectLetter(ship, ball) {
     const upgrade = ball.upgrade;
     if (upgrade === "M") ship.mass += MASS_BONUS;
@@ -487,7 +517,7 @@ export class GameEngine {
     ball.upgrade = null; // Back to an ordinary Koule, which can drop another letter later.
     this.addScore(LETTER_POINTS);
     this.playSound("powerUp");
-    this.emit("effect", { x: ball.x, y: ball.y, color: LETTER_COLORS[upgrade], count: 12 });
+    this.emit("effect", { kind: "spark", x: ball.x, y: ball.y, color: LETTER_COLORS[upgrade] });
     this.emit("upgradeCollected", {
       playerId: ship.playerId, upgrade, mass: ship.mass, acceleration: ship.acceleration,
     });
@@ -525,17 +555,19 @@ export class GameEngine {
     if (!obj.live) return;
     const isBall = obj.type.startsWith("ball_");
     const points = isBall ? (obj.type === "ball_large" ? 10 : 5) * (cause === "hole" ? 2 : 1) : 0;
-    const impact = { x: obj.x, y: obj.y };
+    const impact = { x: obj.x, y: obj.y, radius: obj.radius };
+    const color = obj.type === "rocket" ? PLAYER_COLORS[obj.playerId] : LETTER_COLORS[obj.upgrade] ?? 0xffbf69;
     // Only an ordinary Koule can come back as a letter; a hole swallows it whole.
     const letter = isBall && cause === "wall" && !obj.upgrade ? this.rollLetter() : null;
     if (letter) this.makeLetterBall(obj, letter);
     else obj.live = false;
     if (points) this.addScore(points);
     this.playSound(obj.type === "rocket" ? "rocketDeath" : cause === "hole" ? "ballInHole" : "objectDeath");
-    this.emit("effect", {
-      ...impact,
-      color: obj.type === "rocket" ? PLAYER_COLORS[obj.playerId] : 0xffbf69, count: 16,
-    });
+    // The source explodes whatever dies, but a Koule turning into a letter
+    // survives the wall: it only flashes in its new color as it bounces back.
+    this.emit("effect", letter ?
+      { kind: "spark", ...impact, color: LETTER_COLORS[letter] } :
+      { kind: "explosion", ...impact, color });
     if (obj.type === "rocket") {
       // Each pilot flies on alone: a wreck costs one of their ships, and any
       // ship left arrives in a warning ring while the rest of the crew plays on.

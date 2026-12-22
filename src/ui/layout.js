@@ -47,7 +47,7 @@ export const layout = `
               <tr><th class="pilot-5">05</th><td>T</td><td>F</td><td>G</td><td>H</td><td>R</td></tr>
             </tbody></table>
             <p class="manual-notes"><kbd>Esc</kbd> Pause / resume &nbsp; <kbd>R</kbd> Restart sector* &nbsp; <kbd>?</kbd> Debug stats<br><small>*Costs the same as losing the sector. Use Shift + R with five pilots; R is pilot 5’s brake.</small></p>
-            <p class="manual-notes">Balls: 5 / 10 points at a wall, 10 / 20 in a hole. A cleared sector pays 100 + 20 per ship left. Each pilot has five ships per sector, each shielded until it thrusts. Losing them all costs 100 points per pilot. Black holes absorb on contact.</p>
+            <p class="manual-notes">Balls: 5 / 10 points at a wall, 10 / 20 in a hole, 1 per bump. A cleared sector pays 100 + 20 per ship left. Each pilot has five ships per sector, each shielded until it thrusts. Losing them all costs 100 points per pilot. Black holes absorb on contact.</p>
             <p class="manual-notes">Early sectors contain ordinary balls. Holes can arrive from sector 7; heavy balls from sector 14 solo or 12 with a crew. After the countdown, reinforcements can appear in warning rings. Move clear before they arrive.</p>
             <button id="back-to-menu" class="secondary-button">← Back to mission</button>
           </div>

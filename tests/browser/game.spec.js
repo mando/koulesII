@@ -234,7 +234,7 @@ test("wall knockouts return quiet colored letter balls that pilots collect by to
     const ids = [];
     for (const [y, roll] of [[300, 0.3], [500, 0.1]]) {
       engine.random = () => roll;
-      const ball = engine.createGameObject({ type: "ball_small", x: 8, y, vx: -150 });
+      const ball = engine.createGameObject({ type: "ball_small", x: 12, y, vx: -150 });
       engine.destroyObject(ball, "wall");
       ids.push(ball.id);
     }
@@ -251,7 +251,7 @@ test("wall knockouts return quiet colored letter balls that pilots collect by to
   expect(await page.evaluate((ids) => ids.map((id) => {
     const { x, vx, mass, acceleration } = window.koulesGame.gameEngine.balls.find((ball) => ball.id === id);
     return { x, vx, mass, acceleration };
-  }), ids)).toEqual([{ x: 9, vx: 150, mass: 3, acceleration: 1.2 }, { x: 9, vx: 150, mass: 3, acceleration: 1.2 }]);
+  }), ids)).toEqual([{ x: 13, vx: 150, mass: 3, acceleration: 1.2 }, { x: 13, vx: 150, mass: 3, acceleration: 1.2 }]);
   await expect(page.locator("#balls-left")).toHaveText("2");
   await expect.poll(() => page.evaluate(() => window.koulesGame.view.renderer.info.memory.textures)).toBe(textureBaseline);
   await page.screenshot({ path: "test-results/letters.png" });
@@ -269,7 +269,8 @@ test("wall knockouts return quiet colored letter balls that pilots collect by to
   expect(pilots[1].mass).toBe(4);
   expect(pilots[1].acceleration).toBeCloseTo(1.33);
   await expect(page.locator("#notification")).toBeHidden();
-  await expect(page.locator("#score")).toHaveText("000030");
+  // Two knockouts and two letters, plus a bump point for each pickup.
+  await expect(page.locator("#score")).toHaveText("000032");
   await expect(page.locator("#balls-left")).toHaveText("2");
   await expect.poll(() => page.evaluate((ids) => ids.map((id) => {
     const view = window.koulesGame.view.views.get(id);
@@ -280,7 +281,7 @@ test("wall knockouts return quiet colored letter balls that pilots collect by to
     engine.random = () => 0.999;
     engine.balls.filter((ball) => ball.live).forEach((ball) => engine.destroyObject(ball, "wall"));
   });
-  await expect(page.locator("#score")).toHaveText("000040");
+  await expect(page.locator("#score")).toHaveText("000042");
   await expect(page.locator("#balls-left")).toHaveText("0");
   await expect.poll(() => page.evaluate((ids) => ids.map((id) => window.koulesGame.view.views.has(id)), ids)).toEqual([false, false]);
   await expect.poll(() => page.evaluate(() => window.koulesGame.view.renderer.info.memory.textures)).toBe(textureBaseline);
@@ -365,23 +366,23 @@ test("a heavy ball knocked into a wall can return in place as a small letter bal
     engine.clearGame();
     engine.gameState = "paused";
     engine.createGameObject({ type: "rocket", playerId: 0, x: 480, y: 360 });
-    return engine.createGameObject({ type: "ball_large", x: 944, y: 200, vx: 300 }).id;
+    return engine.createGameObject({ type: "ball_large", x: 936, y: 200, vx: 300 }).id;
   });
   const look = (id) => page.evaluate((id) => {
     const mesh = window.koulesGame.view.views.get(id)?.userData.body.children[0];
     return mesh && { radius: mesh.geometry.parameters.radius, color: mesh.material.color.getHex() };
   }, id);
-  await expect.poll(() => look(id)).toEqual({ radius: 16, color: 0xc0a17b });
+  await expect.poll(() => look(id)).toEqual({ radius: 24, color: 0xc0a17b });
   await page.evaluate((id) => {
     const engine = window.koulesGame.gameEngine;
     engine.random = () => 0.1;
     engine.destroyObject(engine.balls.find((ball) => ball.id === id), "wall");
   }, id);
-  await expect.poll(() => look(id)).toEqual({ radius: 8, color: 0x62ed96 });
+  await expect.poll(() => look(id)).toEqual({ radius: 12, color: 0x62ed96 });
   expect(await page.evaluate(() => {
     const { type, x, vx, mass } = window.koulesGame.gameEngine.balls[0];
     return { type, x, vx, mass };
-  })).toEqual({ type: "ball_small", x: 951, vx: -300, mass: 3 });
+  })).toEqual({ type: "ball_small", x: 947, vx: -300, mass: 3 });
   await expect(page.locator("#score")).toHaveText("000010");
   await page.screenshot({ path: "test-results/heavy-letter.png" });
   await page.evaluate((id) => {
@@ -390,7 +391,7 @@ test("a heavy ball knocked into a wall can return in place as a small letter bal
     engine.checkCollisions();
   }, id);
   expect(await page.evaluate(() => window.koulesGame.gameEngine.rockets[0].acceleration)).toBeCloseTo(1.33);
-  await expect.poll(() => look(id)).toEqual({ radius: 8, color: 0x7f9aae });
+  await expect.poll(() => look(id)).toEqual({ radius: 12, color: 0x7f9aae });
   await expect(page.locator("#notification")).toBeHidden();
 });
 
@@ -401,18 +402,18 @@ test("Koules pass the empty space beside a ship and repel at its visible hull", 
     engine.clearGame();
     engine.gameState = "paused";
     const ship = engine.createGameObject({ type: "rocket", playerId: 0, x: 480, y: 360 });
-    const ball = engine.createGameObject({ type: "ball_small", x: 500, y: 360 });
+    const ball = engine.createGameObject({ type: "ball_small", x: 510, y: 360 });
     engine.checkCollisions();
     engine.notify();
     return { shipId: ship.id, ballId: ball.id };
   });
   expect(await page.evaluate(() => window.koulesGame.gameEngine.objects.map(({ vx, vy }) => ({ vx, vy })))).toEqual([{ vx: 0, vy: 0 }, { vx: 0, vy: 0 }]);
-  await expect.poll(() => page.evaluate(({ ballId }) => window.koulesGame.view.views.get(ballId)?.position.x, ids)).toBe(500);
+  await expect.poll(() => page.evaluate(({ ballId }) => window.koulesGame.view.views.get(ballId)?.position.x, ids)).toBe(510);
   await page.screenshot({ path: "test-results/ship-side-gap.png" });
   const contact = await page.evaluate(({ ballId }) => {
     const engine = window.koulesGame.gameEngine;
     const ball = engine.balls.find((ball) => ball.id === ballId);
-    ball.x = 495;
+    ball.x = 502.5;
     engine.checkCollisions();
     return { shipVx: engine.rockets[0].vx, ballVx: ball.vx, ballX: ball.x };
   }, ids);
@@ -781,5 +782,88 @@ test("a letter ball hunts the pilot through the real game loop and is collected 
     const ball = engine.balls.find((ball) => ball.id === id);
     return { upgrade: ball.upgrade, live: ball.live, score: engine.score, ship: engine.rockets[0].live };
   }, id);
-  expect(state).toEqual({ upgrade: null, live: true, score: 10, ship: true });
+  // The letter pays 10, and every tick of contact adds a bump point.
+  expect(state).toEqual({ upgrade: null, live: true, score: expect.any(Number), ship: true });
+  expect(state.score).toBeGreaterThanOrEqual(11);
+});
+
+test("explosions, exhaust and arrival clouds share one spark batch, as the original's points did", async ({ page }) => {
+  await page.getByRole("button", { name: "Launch mission" }).click();
+  const before = await page.evaluate(() => {
+    const engine = window.koulesGame.gameEngine;
+    engine.clearGame();
+    engine.gameState = "paused";
+    const { particles, renderer } = window.koulesGame.view;
+    const geometries = renderer.info.memory.geometries;
+    const ship = engine.createGameObject({ type: "rocket", playerId: 0, x: 480, y: 360 });
+    const ball = engine.createGameObject({ type: "ball_small", x: 200, y: 200 });
+    engine.createGameObject({ type: "ball_small", x: 900, y: 660 }); // Keeps the sector open.
+    engine.random = () => 0.999;
+    engine.destroyObject(ball, "wall");
+    const afterBall = particles.active;
+    engine.destroyObject(ship, "wall");
+    return { geometries, afterBall, afterShip: particles.active };
+  });
+  // One spark per square pixel at original size: π·8² for a Koule, π·14² for a ship.
+  expect(before.afterBall).toBe(202);
+  expect(before.afterShip).toBe(202 + 616);
+  // The replacement ship's warning gathers its own cloud onto the arrival point.
+  await expect.poll(() => page.evaluate(() => window.koulesGame.view.particles.active)).toBe(202 + 616 + 616);
+  const cloud = await page.evaluate(() => {
+    const { particles } = window.koulesGame.view;
+    const spawn = window.koulesGame.gameEngine.pendingSpawns[0];
+    const target = { x: spawn.x, y: 720 - spawn.y };
+    let sparks = 0;
+    let farthest = 0;
+    for (let i = 0; i < particles.capacity; i++) {
+      if (particles.life[i] <= 0 || particles.position[i * 3 + 2] !== 14) continue;
+      sparks++;
+      const x = particles.position[i * 3] + particles.velocity[i * 2] * particles.life[i];
+      const y = particles.position[i * 3 + 1] + particles.velocity[i * 2 + 1] * particles.life[i];
+      farthest = Math.max(farthest, Math.hypot(x - target.x, y - target.y));
+    }
+    return { sparks, farthest, geometries: window.koulesGame.view.renderer.info.memory.geometries };
+  });
+  expect(cloud.sparks).toBe(616);
+  expect(cloud.farthest).toBeLessThan(0.9 * 21 + 0.01);
+  // Sparks are buffer entries, not meshes: the ring is the only new geometry.
+  expect(cloud.geometries - before.geometries).toBeLessThan(10);
+  await page.screenshot({ path: "test-results/sparks.png" });
+  // Paused sparks hold still.
+  const frozen = await page.evaluate(() => Array.from(window.koulesGame.view.particles.position.slice(0, 30)));
+  await page.waitForTimeout(250);
+  expect(await page.evaluate(() => Array.from(window.koulesGame.view.particles.position.slice(0, 30)))).toEqual(frozen);
+  // Running again, every spark burns out within the original's 110 ticks.
+  await page.evaluate(() => { window.koulesGame.gameEngine.gameState = "running"; });
+  await expect.poll(() => page.evaluate(() => window.koulesGame.view.particles.active), { timeout: 10000 }).toBe(0);
+
+  // Thrust sprays exhaust out of the nozzle, behind the moving ship.
+  await page.evaluate(() => {
+    const engine = window.koulesGame.gameEngine;
+    engine.clearGame();
+    engine.createGameObject({ type: "rocket", playerId: 0, x: 480, y: 600 });
+    engine.createGameObject({ type: "ball_small", x: 60, y: 60 });
+  });
+  await page.keyboard.down("ArrowUp");
+  await expect.poll(() => page.evaluate(() => window.koulesGame.view.particles.active)).toBeGreaterThan(20);
+  const exhaust = await page.evaluate(() => {
+    const { particles } = window.koulesGame.view;
+    const ship = window.koulesGame.gameEngine.rockets[0];
+    let ahead = 0;
+    for (let i = 0; i < particles.capacity; i++) {
+      if (particles.life[i] > 0 && particles.position[i * 3 + 1] > 720 - ship.y) ahead++;
+    }
+    return { ahead, thrusting: ship.thrusting };
+  });
+  await page.keyboard.up("ArrowUp");
+  expect(exhaust).toEqual({ ahead: 0, thrusting: true });
+  await expect.poll(() => page.evaluate(() => window.koulesGame.view.particles.active)).toBe(0);
+
+  // A new sector starts with a clear sky.
+  await page.evaluate(() => {
+    const engine = window.koulesGame.gameEngine;
+    engine.destroyObject(engine.rockets[0], "wall");
+    engine.restartLevel();
+  });
+  expect(await page.evaluate(() => window.koulesGame.view.particles.active)).toBe(0);
 });

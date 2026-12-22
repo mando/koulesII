@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
-import { GameEngine, PHYSICS_STEP, WORLD } from "../src/game/GameEngine.js";
+import { GameEngine, PHYSICS_STEP, WORLD, OBJECT_RADII } from "../src/game/GameEngine.js";
+import { WORLD_SCALE } from "../src/game/world.js";
 import { getContact, touchesWall, SHIP_OUTLINE, SHIP_BEVEL_SIZE } from "../src/game/collisions.js";
 
 function arena() {
@@ -19,7 +20,7 @@ test("ship contacts match the actual extruded mesh bevel at every edge and rotat
   shape.moveTo(SHIP_OUTLINE[0].x, SHIP_OUTLINE[0].y);
   SHIP_OUTLINE.slice(1).forEach(({ x, y }) => shape.lineTo(x, y));
   shape.closePath();
-  const geometry = new THREE.ExtrudeGeometry(shape, { depth: 5, bevelEnabled: true, bevelSize: SHIP_BEVEL_SIZE, bevelThickness: 0.8, bevelSegments: 1, steps: 1 });
+  const geometry = new THREE.ExtrudeGeometry(shape, { depth: 5 * WORLD_SCALE, bevelEnabled: true, bevelSize: SHIP_BEVEL_SIZE, bevelThickness: 0.8 * WORLD_SCALE, bevelSegments: 1, steps: 1 });
   const positions = geometry.attributes.position;
   const outer = [];
   for (let i = 0; i < positions.count; i++) {
@@ -54,7 +55,7 @@ test("ship contacts match the actual extruded mesh bevel at every edge and rotat
 
 test("side gaps do not repel Koules or collect letters before hull contact", () => {
   for (const rotation of [0, Math.PI / 2, Math.PI, Math.PI * 1.5, 0.73]) {
-    for (const [type, gap, contact] of [["ball_small", 20, 15], ["ball_large", 28, 23]]) {
+    for (const [type, gap, contact] of [["ball_small", 30, 22.5], ["ball_large", 42, 34.5]]) {
       const engine = arena();
       const ship = engine.createGameObject({ type: "rocket", playerId: 0, x: 400, y: 360, rotation });
       const ball = engine.createGameObject({ type, upgrade: "A", ...worldPoint(ship, gap, 0) });
@@ -71,7 +72,7 @@ test("side gaps do not repel Koules or collect letters before hull contact", () 
       assert.ok(Math.hypot(ship.vx, ship.vy) > 0);
       assert.ok(Math.abs(ship.acceleration - 1.33) < 1e-12);
       assert.equal(ball.upgrade, null);
-      assert.equal(engine.score, 10);
+      assert.equal(engine.score, 10 + 1); // The letter, plus the bump point.
       assert.equal(getContact(ship, ball), null);
     }
   }
@@ -79,12 +80,13 @@ test("side gaps do not repel Koules or collect letters before hull contact", () 
 
 test("nose and rear contacts follow the outline rather than the old circle", () => {
   const ship = { type: "rocket", x: 400, y: 360, rotation: 0 };
-  assert.ok(getContact(ship, { type: "ball_small", radius: 8, x: 400, y: 335.5 }));
-  assert.equal(getContact(ship, { type: "ball_small", radius: 8, x: 400, y: 380 }), null);
+  const radius = OBJECT_RADII.ball_small;
+  assert.ok(getContact(ship, { type: "ball_small", radius, x: 400, y: 360 - 24.5 * WORLD_SCALE }));
+  assert.equal(getContact(ship, { type: "ball_small", radius, x: 400, y: 360 + 20 * WORLD_SCALE }), null);
 });
 
 test("contacts at the ship center and exactly on its bevel remain finite", () => {
-  for (const position of [{ x: 400, y: 360 }, { x: 400, y: 360 - 16 - SHIP_BEVEL_SIZE * Math.SQRT2 }]) {
+  for (const position of [{ x: 400, y: 360 }, { x: 400, y: 360 - SHIP_OUTLINE[0].y - SHIP_BEVEL_SIZE * Math.SQRT2 }]) {
     const engine = arena();
     const ship = engine.createGameObject({ type: "rocket", playerId: 0, x: 400, y: 360 });
     const ball = engine.createGameObject({ type: "ball_small", ...position });
@@ -97,11 +99,15 @@ test("contacts at the ship center and exactly on its bevel remain finite", () =>
 });
 
 test("ship-wall deaths follow rotated visible edges", () => {
+  // At original size the hull reaches 11.7–12 units to the side and 17–17.2
+  // ahead; it scales with the arena.
+  const [sideClear, sideHit] = [12 * WORLD_SCALE, 11.7 * WORLD_SCALE];
+  const [noseClear, noseHit] = [17.2 * WORLD_SCALE, 17 * WORLD_SCALE];
   for (const [x, y, rotation, hits] of [
-    [12, 200, 0, false], [11.7, 200, 0, true],
-    [200, 17.2, 0, false], [200, 17, 0, true],
-    [WORLD.width - 17.2, 200, Math.PI / 2, false], [WORLD.width - 17, 200, Math.PI / 2, true],
-    [200, WORLD.height - 17.2, Math.PI, false], [200, WORLD.height - 17, Math.PI, true],
+    [sideClear, 200, 0, false], [sideHit, 200, 0, true],
+    [200, noseClear, 0, false], [200, noseHit, 0, true],
+    [WORLD.width - noseClear, 200, Math.PI / 2, false], [WORLD.width - noseHit, 200, Math.PI / 2, true],
+    [200, WORLD.height - noseClear, Math.PI, false], [200, WORLD.height - noseHit, Math.PI, true],
   ]) {
     const engine = arena();
     const ship = engine.createGameObject({ type: "rocket", playerId: 0, x, y, rotation });
@@ -114,11 +120,11 @@ test("ship-wall deaths follow rotated visible edges", () => {
 test("black holes do not absorb ships across a visible side gap", () => {
   const engine = arena();
   const ship = engine.createGameObject({ type: "rocket", playerId: 0, x: 400, y: 360 });
-  const hole = engine.createGameObject({ type: "hole", x: 425, y: 360 });
+  const hole = engine.createGameObject({ type: "hole", x: 400 + 25 * WORLD_SCALE, y: 360 });
   engine.checkCollisions();
   assert.equal(ship.live, true);
   assert.equal(hole.mass, 100);
-  hole.x = ship.x + 19;
+  hole.x = ship.x + 19 * WORLD_SCALE;
   engine.checkCollisions();
   assert.equal(ship.live, false);
   assert.equal(hole.mass, 104);
