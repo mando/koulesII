@@ -300,6 +300,20 @@ select {
   margin-top: 12px;
   text-align: left;
 }
+/* Once a later sector is reached, its picker sits beside Launch mission. */
+.launch-row {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+}
+.launch-row select {
+  flex: none;
+  width: auto;
+  margin-top: 0;
+}
+.launch-row .primary-button {
+  margin-top: 0;
+}
 .primary-button span {
   float: right;
   font-size: 16px;

@@ -185,9 +185,10 @@ export class GameEngine {
     this.physics = physicsFor(this.tuning);
   }
 
-  startGame({ difficulty = this.difficulty } = {}) {
+  startGame({ difficulty = this.difficulty, sector = 1 } = {}) {
     this.setDifficulty(difficulty);
-    this.level = 1;
+    // The original's menu could start any sector up to the furthest reached.
+    this.level = Number.isInteger(sector) ? Math.min(Math.max(sector, 1), FINAL_SECTOR) : 1;
     this.score = 0;
     this.initLevel();
     this.gameState = "running";

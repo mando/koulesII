@@ -30,6 +30,8 @@ The main menu sets two options:
 - **Steering** can be changed while paused.
 - **Difficulty**: the original’s five settings, described under [Difficulty](#difficulty). A change applies from the next sector start or restart.
 
+Once you have reached sector 2, a sector picker appears beside **Launch mission**. As with the original’s LEVEL menu item, a new mission can start at any sector up to the furthest one reached. The picker defaults to the last sector you started, or the next one if you cleared it. The browser saves both numbers in this site’s local storage, so clearing site data resets them. Completing sector 100 sets the next start back to sector 1 and keeps the furthest sector.
+
 Steering has two modes:
 
 - **Direct** (default, the original’s keyboard mode): the ship instantly faces the direction you press and thrusts while you hold. Press two keys for one of the four diagonals. Opposing keys cancel, and releasing every key keeps the last heading.
@@ -80,7 +82,7 @@ As in the original, you get **five ships per sector**, and there is no game over
 - When no ship is flying or arriving, the sector is lost. It costs **100 points** (never going below zero), and **Retry sector** flies it again. Enter retries straight away.
 - Ships start each sector shielded for **4 seconds**, and replacements for **8 seconds**. A ring marks the shield. Koules ignore a shielded ship, and bumps cannot move it. Firing the engine drops the shield at once; turning and braking do not. Walls and black holes still destroy shielded ships.
 
-Each cleared sector awards **100 bonus points**, plus **20 points for every ship left**, counting a ship still in its arrival ring. Every sector, retry, and restart gives you five fresh ships. A new mission resets all progress.
+Each cleared sector awards **100 bonus points**, plus **20 points for every ship left**, counting a ship still in its arrival ring. Every sector, retry, and restart gives you five fresh ships. A new mission starts the score at zero.
 
 Movement is tuned to Koules 1.4’s Medium settings, converted from its 25 Hz simulation to smooth 120 Hz physics. Other difficulties change the figures below; see [Difficulty](#difficulty).
 
@@ -168,6 +170,7 @@ src/game/GameEngine.js           Rendering-independent physics and rules
 src/game/world.js                Arena size and its scale from the original
 src/game/collisions.js           Shared ship outline and hull contact geometry
 src/game/progression.js          Original sector plans, letter odds, and reinforcement rules
+src/game/progress.js             Saved furthest and last sectors
 src/rendering/ThreeRenderer.js   Three.js scene, meshes, effects, and disposal
 src/rendering/ParticleField.js   Spark buffer for explosions, exhaust, and arrival clouds
 src/rendering/smoke.js           Browser smoke-page diagnostics
@@ -195,7 +198,7 @@ npm run test:browser             # Real browser rendering and interaction tests
 npm run build
 ```
 
-Browser tests build the game, then start development and production preview servers on ports 3000 and 4173. They cover progression gates, arrival warnings, countdowns, crawls, reading mode, frozen transitions, menus, controls, pause/restart, debug labels, audio toggling, progression, later threats, the finale, difficulty, resizing, GPU cleanup, and `/test.html`. Production tests also verify the built site and offline export. Screenshots are written to the ignored `test-results/` directory.
+Browser tests build the game, then start development and production preview servers on ports 3000 and 4173. They cover progression gates, arrival warnings, countdowns, crawls, reading mode, frozen transitions, menus, saved progress, controls, pause/restart, debug labels, audio toggling, progression, later threats, the finale, difficulty, resizing, GPU cleanup, and `/test.html`. Production tests also verify the built site and offline export. Screenshots are written to the ignored `test-results/` directory.
 
 For a manual rendering check, visit `http://localhost:3000/test.html`; it reports whether the shared Three.js scene rendered. Inspect the browser console for errors and check thrust, rotation, braking, hazards, scoring, ships, shields, and progression after gameplay changes.
 

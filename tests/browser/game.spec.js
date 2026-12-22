@@ -562,6 +562,59 @@ test("replaying a crawl preserves a paused mission and pauses its animation on b
   await expect(page.getByRole("button", { name: "Resume flight" })).toBeVisible();
 });
 
+test("the furthest sector is saved, and the menu can start any sector up to it", async ({ page }) => {
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("koulesII.progress")));
+  const picker = page.locator("#start-sector");
+  // A first mission has nothing to choose.
+  await expect(picker).toBeHidden();
+  await page.getByRole("button", { name: "Launch mission" }).click();
+  expect(await saved()).toEqual({ maxSector: 1, lastSector: 1 });
+  // Clearing a sector earns the next one, even when the pilot stops there.
+  await page.evaluate(() => {
+    const engine = window.koulesGame.gameEngine;
+    engine.gameState = "levelComplete";
+    engine.emit("levelComplete", engine.snapshot());
+  });
+  expect(await saved()).toEqual({ maxSector: 2, lastSector: 2 });
+  await page.locator("#level-complete").getByRole("button", { name: "Main menu" }).click();
+  await expect(picker).toBeVisible();
+  await expect(picker.locator("option")).toHaveText(["Sector 1", "Sector 2"]);
+  await expect(picker).toHaveValue("2");
+
+  // A returning pilot starts where they left off, or anywhere before the furthest sector.
+  await page.evaluate(() => localStorage.setItem("koulesII.progress", JSON.stringify({ maxSector: 37, lastSector: 12 })));
+  await page.reload();
+  await dismissOpening(page);
+  await page.locator("#show-stories").uncheck();
+  await expect(picker.locator("option")).toHaveCount(37);
+  await expect(picker).toHaveValue("12");
+  await page.screenshot({ path: "test-results/sector-picker.png" });
+  await picker.selectOption("33");
+  await page.getByRole("button", { name: "Launch mission" }).click();
+  expect(await page.evaluate(() => window.koulesGame.gameEngine.snapshot())).toMatchObject({ level: 33, score: 0, ships: 5 });
+  await expect(page.locator("#level")).toHaveText("33");
+  expect(await saved()).toEqual({ maxSector: 37, lastSector: 33 });
+
+  // Finishing the mission starts the next one at sector 1 but keeps the furthest sector.
+  await page.evaluate(() => {
+    const engine = window.koulesGame.gameEngine;
+    engine.gameState = "missionComplete";
+    engine.emit("missionComplete", { ...engine.snapshot(), sectorBonus: 100, shipBonus: 0 });
+  });
+  await expect(page.locator("#mission-complete")).toBeVisible();
+  expect(await saved()).toEqual({ maxSector: 37, lastSector: 1 });
+  await page.getByRole("button", { name: "Fly again" }).click();
+  expect(await page.evaluate(() => window.koulesGame.gameEngine.level)).toBe(1);
+  await page.keyboard.press("Escape");
+  await expect(picker).toHaveValue("1");
+
+  // A damaged save starts over quietly.
+  await page.evaluate(() => localStorage.setItem("koulesII.progress", "{"));
+  await page.reload();
+  await dismissOpening(page);
+  await expect(picker).toBeHidden();
+});
+
 test("the opening sector has a small ordinary-ball crowd without early hazards", async ({ page }) => {
   await page.getByRole("button", { name: "Launch mission" }).click();
   expect(await page.evaluate(() => window.koulesGame.gameEngine.balls.map((ball) => ball.type))).toEqual(Array(4).fill("ball_small"));

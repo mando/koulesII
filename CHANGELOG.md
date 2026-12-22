@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Sector 100: the Dark Applepolisher, a mass-34 apple that only moves when bumped and that holes cannot take. Knocking it into a wall pays 500 points, plays a final transmission, and shows a **Mission complete** screen with **Fly again**.
 - A **Difficulty** menu setting with the original’s five settings, from Very hard (slow, light ship; less drag) to Very easy (fast, heavy ship; softer bumps). Medium remains the default; a change applies from the next sector start or restart.
 - Knockout points for inspectors (20) and lunatics (10), doubled in a hole.
+- Saved progress, as in the original’s `.koules-levels` file. The browser remembers the furthest sector reached and the last one started, and once you reach sector 2 a picker beside **Launch mission** can start a new mission at any sector up to the furthest. Clearing a sector earns the next one even if you stop there, and completing sector 100 sets the next start back to sector 1.
 
 ### Changed
 - The main menu sets steering and difficulty side by side, with shorter option labels.

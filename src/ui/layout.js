@@ -29,7 +29,10 @@ export const layout = `
               <label class="setting-label" for="control-mode">STEERING <select id="control-mode"><option value="direct">Direct — point</option><option value="rotate">Rotate — turn</option></select></label>
               <label class="setting-label" for="difficulty">DIFFICULTY <select id="difficulty"><option value="very-hard">Very hard</option><option value="hard">Hard</option><option value="medium" selected>Medium (original)</option><option value="easy">Easy</option><option value="very-easy">Very easy</option></select></label>
             </div>
-            <button id="start-game" class="primary-button">Launch mission <span>↗</span></button>
+            <div class="launch-row">
+              <select id="start-sector" class="hidden" aria-label="Starting sector"><option value="1">Sector 1</option></select>
+              <button id="start-game" class="primary-button">Launch mission <span>↗</span></button>
+            </div>
             <button id="show-controls" class="secondary-button">Flight manual / controls</button>
             <button id="replay-opening" class="story-replay">Replay opening transmission</button>
             <label class="story-preference"><input id="show-stories" type="checkbox" checked /> Show sector transmissions</label>

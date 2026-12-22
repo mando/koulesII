@@ -6,9 +6,19 @@ import { MenuSystem } from "./ui/MenuSystem.js";
 import { StorySystem } from "./ui/StorySystem.js";
 import { OPENING_STORY, FINALE_STORY, getSectorStory } from "./ui/storyContent.js";
 import { layout, CONTROL_HINTS } from "./ui/layout.js";
+import { readProgress, recordSector, writeProgress } from "./game/progress.js";
 import "./style.css";
 
 const $ = (id) => document.getElementById(id);
+
+function browserStorage() {
+  // Some browsers refuse storage outright, for example in a sandboxed frame.
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
 
 export class KoulesGame {
   constructor() {
@@ -23,6 +33,9 @@ export class KoulesGame {
       this.gameEngine = new GameEngine(this.inputManager, this.audioManager);
       this.menuSystem = new MenuSystem(this);
       this.story = new StorySystem(this);
+      this.storage = browserStorage();
+      this.progress = readProgress(this.storage);
+      this.renderSectorPicker();
       this.setupEvents();
       this.setControlMode($("control-mode").value);
       this.gameEngine.initLevel();
@@ -43,11 +56,11 @@ export class KoulesGame {
 
   setupEvents() {
     const listen = (target, event, callback) => target.addEventListener(event, callback, { signal: this.events.signal });
-    listen($("start-game"), "click", () => this.startGame());
+    listen($("start-game"), "click", () => this.startGame(Number($("start-sector").value)));
     listen($("control-mode"), "change", (event) => this.setControlMode(event.target.value));
     // Like the original menu, a new setting applies from the next sector start.
     listen($("difficulty"), "change", (event) => this.gameEngine.setDifficulty(event.target.value));
-    listen($("play-again"), "click", () => this.startGame());
+    listen($("play-again"), "click", () => this.startGame(1));
     listen($("resume-game"), "click", () => this.resumeGame());
     listen($("show-controls"), "click", () => this.menuSystem.show("controls-menu"));
     listen($("replay-opening"), "click", () => this.showOpening());
@@ -95,6 +108,8 @@ export class KoulesGame {
       $("notification").classList.add("hidden");
       $("mission-bonus").textContent = `APPLEPOLISHER DESTROYED / +${data.sectorBonus + data.shipBonus} BONUS`;
       $("mission-score").textContent = data.score.toLocaleString();
+      // As in the original, finishing the mission sets the next start back to sector 1.
+      this.recordProgress({ ...this.progress, lastSector: 1 });
       const finish = () => {
         this.gameEngine.gameState = "missionComplete";
         this.menuSystem.show("mission-complete");
@@ -108,6 +123,8 @@ export class KoulesGame {
         `ARENA CLEARED / +${data.sectorBonus} + ${data.shipsLeft} ${data.shipsLeft === 1 ? "SHIP" : "SHIPS"} × 20` :
         `ARENA CLEARED / +${data.sectorBonus} POINTS`;
       $("level-score").textContent = data.score.toLocaleString();
+      // Clearing a sector earns the next one, even if the pilot stops here.
+      this.recordProgress(recordSector(this.progress, data.level + 1));
       this.menuSystem.show("level-complete");
       this.updateStatus();
     });
@@ -144,12 +161,12 @@ export class KoulesGame {
     $("controls-info").innerHTML = CONTROL_HINTS[this.gameEngine.controlMode];
   }
 
-  startGame() {
+  startGame(sector = 1) {
     this.story.cancel();
     clearTimeout(this.notificationTimer);
     $("notification").classList.add("hidden");
     this.audioManager.audioContext?.resume().catch(() => {});
-    this.gameEngine.startGame({ difficulty: $("difficulty").value });
+    this.gameEngine.startGame({ difficulty: $("difficulty").value, sector });
     this.beginSector();
   }
 
@@ -162,7 +179,26 @@ export class KoulesGame {
     });
   }
 
+  recordProgress(progress) {
+    this.progress = progress;
+    writeProgress(this.storage, progress);
+    this.renderSectorPicker();
+  }
+
+  renderSectorPicker() {
+    // Like the original's LEVEL item: any sector up to the furthest reached,
+    // starting from the last one flown. Hidden until there is a choice.
+    const picker = $("start-sector");
+    const { maxSector, lastSector } = this.progress;
+    if (picker.options.length !== maxSector) {
+      picker.replaceChildren(...Array.from({ length: maxSector }, (_, i) => new Option(`Sector ${i + 1}`, String(i + 1))));
+    }
+    picker.value = String(lastSector);
+    picker.classList.toggle("hidden", maxSector < 2);
+  }
+
   beginSector() {
+    this.recordProgress(recordSector(this.progress, this.gameEngine.level));
     const briefing = getSectorStory(this.gameEngine.level);
     if (briefing && $("show-stories").checked) {
       this.story.show(briefing, () => this.enterFlight());
