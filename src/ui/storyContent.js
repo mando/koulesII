@@ -20,7 +20,7 @@ const SECTOR_STORIES = new Map([
       "Congratulations. Your training has been replaced by this transmission.",
       "Point and go: your ship faces whichever way you press, diagonals included, and fires its engine while you hold. Release to settle; brake when your confidence exceeds your ability. Purists can choose rotate steering from the menu.",
       "Push the balls out. Stay away from walls and black holes. The repair department has requested that you stop existing near either.",
-      "You have five ships per sector. Each new one arrives shielded: the Koules ignore it until you fire the engine. Lose all five and flight control bills you for the sector.",
+      "You have five ships. Each new one arrives shielded: the Koules ignore it until you fire the engine. Clear a sector and flight control will find you two more, up to five. Lose them all and your employment ends.",
     ],
   }],
   [3, {

@@ -31,6 +31,15 @@ export function rollLetter(sector, random, pastGrace) {
   return null;
 }
 
+// A cleared sector earns a steady pilot 300 to 400 points, so skipping one is
+// worth a little less than flying it.
+const START_BONUS_PER_SECTOR = 250;
+
+/** Points for starting a game at this sector, paid once that sector is cleared. */
+export function getStartBonus(sector) {
+  return START_BONUS_PER_SECTOR * (sector - 1);
+}
+
 /** How hard ordinary holes pull at their center, in original pixels a tick per
  * tick (a ball's thrust is 1.2): gentle at sector 7, full from sector 21.
  */

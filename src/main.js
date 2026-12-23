@@ -1,3 +1,4 @@
+import { getStartBonus } from "./game/progression.js";
 import { GameEngine } from "./game/GameEngine.js";
 import { ThreeRenderer } from "./rendering/ThreeRenderer.js";
 import { InputManager } from "./input/InputManager.js";
@@ -76,6 +77,7 @@ export class KoulesGame {
       if (step) this.chooseSector(this.chosenSector() + step);
     });
     listen($("start-sector-input"), "change", () => this.chooseSector(this.chosenSector()));
+    listen($("start-sector-input"), "input", () => this.renderStartBonus());
     // Enter in the sector box launches, like the button beside it.
     listen($("start-sector-input"), "keydown", (event) => {
       if (event.key === "Enter") this.startGame(this.chosenSector());
@@ -88,7 +90,7 @@ export class KoulesGame {
     listen($("show-controls"), "click", () => this.menuSystem.show("controls-menu"));
     listen($("replay-opening"), "click", () => this.showOpening());
     listen($("back-to-menu"), "click", () => this.menuSystem.show("main-menu"));
-    listen($("retry-sector"), "click", () => this.retrySector());
+    listen($("fly-again"), "click", () => this.flyAgain());
     listen($("next-level"), "click", () => {
       this.gameEngine.nextLevel();
       this.beginSector();
@@ -138,20 +140,21 @@ export class KoulesGame {
     this.gameEngine.on("clear", () => this.view.clear());
     this.gameEngine.on("shipLost", ({ ships }) => this.notify(`Ship lost · ${
       ships === 0 ? "no ships left" : ships === 1 ? "last ship incoming" : `${ships} ships left`}`));
-    this.gameEngine.on("sectorLost", (data) => {
+    this.gameEngine.on("gameOver", (data) => {
       clearTimeout(this.notificationTimer);
       $("notification").classList.add("hidden");
       this.audioManager.playJingle("lost");
-      $("loss-penalty").textContent = data.penalty ? `SECTOR LOST / −${data.penalty} POINTS` : "SECTOR LOST";
-      $("lost-score").textContent = data.score.toLocaleString();
-      this.menuSystem.show("sector-lost");
+      $("final-sector").textContent = `LOST IN SECTOR ${data.level}`;
+      $("fly-again-label").textContent = data.level > 1 ? `Fly again from sector ${data.level}` : "Fly again";
+      $("final-score").textContent = data.score.toLocaleString();
+      this.menuSystem.show("game-over");
       this.updateStatus();
     });
     this.gameEngine.on("missionComplete", (data) => {
       clearTimeout(this.notificationTimer);
       $("notification").classList.add("hidden");
       this.audioManager.playJingle("complete");
-      $("mission-bonus").textContent = `APPLEPOLISHER DESTROYED / +${data.sectorBonus + data.shipBonus} BONUS`;
+      $("mission-bonus").textContent = `APPLEPOLISHER DESTROYED / +${data.sectorBonus + data.shipBonus + (data.startBonus ?? 0)} BONUS`;
       $("mission-score").textContent = data.score.toLocaleString();
       // As in the original, finishing the mission sets the next start back to sector 1.
       this.recordProgress({ ...this.progress, lastSector: 1 });
@@ -169,6 +172,10 @@ export class KoulesGame {
         `ARENA CLEARED / +${data.sectorBonus} + ${data.shipsLeft} ${data.shipsLeft === 1 ? "SHIP" : "SHIPS"} × 20` :
         `ARENA CLEARED / +${data.sectorBonus} POINTS`;
       $("level-score").textContent = data.score.toLocaleString();
+      const notes = [];
+      if (data.startBonus) notes.push(`Start bonus: +${data.startBonus.toLocaleString()} points.`);
+      if (data.shipsEarned) notes.push(`Flight control found you ${data.shipsEarned === 1 ? "another ship" : `${data.shipsEarned} more ships`}.`);
+      $("level-note").textContent = notes.join(" ") || "Flight control has another assignment.";
       // Clearing a sector earns the next one, even if the pilot stops here.
       this.recordProgress(recordSector(this.progress, data.level + 1));
       this.menuSystem.show("level-complete");
@@ -190,14 +197,15 @@ export class KoulesGame {
     } else if (event.key === "?") {
       this.displayStats = !this.displayStats;
     } else if (event.key.toLowerCase() === "r" && this.gameEngine.gameState === "running") {
-      const penalty = this.gameEngine.abandonSector();
-      this.notify(penalty ? `Sector restarted · −${penalty} points` : "Sector restarted");
+      const restarted = this.gameEngine.abandonSector();
+      this.notify(restarted ? "Sector restarted · −1 ship" : "Last ship · no restarts");
     }
   }
 
-  retrySector() {
-    if (this.gameEngine.gameState !== "sectorLost") return;
-    this.gameEngine.restartLevel();
+  /** Starts a new game at the sector the last one ended in, without repeating its briefing. */
+  flyAgain() {
+    if (this.gameEngine.gameState !== "gameOver") return;
+    this.gameEngine.startGame({ difficulty: checkedChoice("difficulty"), sector: this.gameEngine.level });
     this.enterFlight();
   }
 
@@ -254,6 +262,13 @@ export class KoulesGame {
     for (const button of $("start-sector").querySelectorAll("[data-step]")) {
       button.disabled = value + Number(button.dataset.step) < 1 || value + Number(button.dataset.step) > this.progress.maxSector;
     }
+    this.renderStartBonus();
+  }
+
+  renderStartBonus() {
+    const bonus = getStartBonus(this.chosenSector());
+    $("start-bonus").classList.toggle("hidden", !bonus);
+    $("start-bonus").textContent = `+${bonus.toLocaleString()} points when you clear sector ${this.chosenSector()}`;
   }
 
   beginSector() {
@@ -369,7 +384,7 @@ export class KoulesGame {
   }
 
   updateStatus() {
-    const states = { menu: "AWAITING PILOT", running: "FLIGHT IN PROGRESS", paused: "FLIGHT PAUSED", interlude: "INCOMING TRANSMISSION", sectorLost: "SECTOR LOST", levelComplete: "SECTOR CLEARED", missionComplete: "MISSION COMPLETE" };
+    const states = { menu: "AWAITING PILOT", running: "FLIGHT IN PROGRESS", paused: "FLIGHT PAUSED", interlude: "INCOMING TRANSMISSION", gameOver: "GAME OVER", levelComplete: "SECTOR CLEARED", missionComplete: "MISSION COMPLETE" };
     $("game-status").textContent = states[this.gameEngine.gameState];
   }
 

@@ -175,13 +175,13 @@ test("a wreck during the final clear completes the sector once, counting the arr
   assert.equal(engine.balls.filter((ball) => ball.live).length, 0);
 });
 
-test("losing the last ship during the final clear loses the sector", () => {
+test("losing the last ship during the final clear ends the game", () => {
   const engine = arena(1, 42);
   engine.score = 300;
   engine.ships = 1;
   engine.balls.forEach((ball) => { ball.live = false; });
   engine.destroyObject(engine.ship, "wall");
   engine.checkGameState();
-  assert.equal(engine.gameState, "sectorLost");
-  assert.equal(engine.score, 200);
+  assert.equal(engine.gameState, "gameOver");
+  assert.equal(engine.score, 300);
 });

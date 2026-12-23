@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  GameEngine, PHYSICS_STEP, WORLD, SHIPS_PER_SECTOR, START_SHIELD_SECONDS, ARRIVAL_SHIELD_SECONDS,
+  GameEngine, PHYSICS_STEP, WORLD, STARTING_SHIPS, MAX_BUMP_POINTS, START_SHIELD_SECONDS, ARRIVAL_SHIELD_SECONDS,
 } from "../src/game/GameEngine.js";
-import { getStartingShipMass, SPAWN_WARNING_SECONDS } from "../src/game/progression.js";
+import { getStartBonus, getStartingShipMass, SPAWN_WARNING_SECONDS } from "../src/game/progression.js";
 import { selectKouleTarget } from "../src/game/steering.js";
 
 function arena({ controlMode } = {}) {
@@ -40,19 +40,15 @@ function emptyField(engine) {
 
 const shipArrivals = (engine) => engine.pendingSpawns.filter((spawn) => spawn.type === "rocket");
 
-test("the pilot starts each sector, restart, and mission with five ships", () => {
+test("one supply of ships lasts the whole game, and only a new game refills it", () => {
   const { engine } = arena();
-  assert.equal(SHIPS_PER_SECTOR, 5);
+  assert.equal(STARTING_SHIPS, 5);
   assert.equal(engine.ships, 5);
   assert.equal(engine.snapshot().ships, 5);
   engine.ships = 2;
-  engine.restartLevel();
-  assert.equal(engine.ships, 5);
-  engine.ships = 1;
   engine.gameState = "levelComplete";
   engine.nextLevel();
-  assert.equal(engine.ships, 5);
-  engine.ships = 3;
+  assert.equal(engine.ships, 2);
   engine.startGame();
   assert.equal(engine.ships, 5);
   assert.equal(engine.score, 0);
@@ -96,46 +92,76 @@ test("a ship waiting in its arrival ring keeps the sector alive", () => {
   assert.equal(engine.gameState, "running");
 });
 
-test("losing every ship loses the sector, bills 100 points, and retries with five ships", () => {
+test("losing every ship ends the game and keeps the score", () => {
   const { engine, sounds } = arena();
-  const losses = [];
-  engine.on("sectorLost", (event) => losses.push(event));
+  const endings = [];
+  engine.on("gameOver", (event) => endings.push(event));
   engine.level = 4;
   engine.score = 640;
   engine.ships = 1;
   engine.queueReinforcement("ball_small");
   engine.destroyObject(engine.ship, "wall");
   engine.update(PHYSICS_STEP);
-  assert.equal(engine.gameState, "sectorLost");
-  assert.equal(engine.score, 540);
+  assert.equal(engine.gameState, "gameOver");
   assert.equal(engine.pendingSpawns.length, 0);
-  assert.equal(losses.length, 1);
-  assert.equal(losses[0].penalty, 100);
-  assert.equal(losses[0].score, 540);
-  assert.equal(losses[0].ships, 0);
-  assert.equal(sounds.at(-1), "shipExplode"); // The interface plays the sector-lost jingle.
+  assert.equal(endings.length, 1);
+  assert.deepEqual([endings[0].score, endings[0].ships, endings[0].level], [640, 0, 4]);
+  assert.equal(sounds.at(-1), "shipExplode"); // The interface plays the game-over jingle.
   run(engine, 1);
-  assert.equal(losses.length, 1); // The loss is charged once, and the arena stays frozen.
-  assert.equal(engine.score, 540);
-  engine.restartLevel();
-  assert.equal(engine.gameState, "running");
+  assert.equal(endings.length, 1); // The arena stays frozen.
+  engine.nextLevel();
+  assert.equal(engine.gameState, "gameOver");
   assert.equal(engine.level, 4);
-  assert.equal(engine.score, 540);
-  assert.equal(engine.ships, 5);
-  assert.ok(engine.ship.live && engine.ship.shield === START_SHIELD_SECONDS);
-  assert.equal(engine.balls.filter((ball) => ball.live).length, engine.sectorPlan.initialSmall + engine.sectorPlan.initialHeavy);
 });
 
-test("the sector-loss bill never takes the score below zero", () => {
-  for (const [score, expected] of [[0, 0], [60, 0], [100, 0], [250, 150]]) {
+test("clearing a sector returns two ships, up to five", () => {
+  for (const [before, after] of [[1, 3], [3, 5], [4, 5], [5, 5]]) {
     const { engine } = arena();
-    engine.score = score;
-    engine.ships = 1;
-    engine.destroyObject(engine.ship, "wall");
-    engine.checkGameState();
-    assert.equal(engine.gameState, "sectorLost");
-    assert.equal(engine.score, expected);
+    const cleared = [];
+    engine.on("levelComplete", (event) => cleared.push(event));
+    engine.ships = before;
+    engine.balls.forEach((ball) => { ball.live = false; });
+    engine.update(PHYSICS_STEP);
+    assert.equal(engine.ships, after);
+    assert.equal(cleared[0].shipsEarned, after - before);
+    assert.equal(engine.score, 100 + before * 20); // Returned ships pay nothing yet.
+    engine.nextLevel();
+    assert.equal(engine.ships, after);
   }
+});
+
+test("starting at a later sector pays a bonus once, when that sector is cleared", () => {
+  assert.deepEqual([1, 2, 12, 100].map(getStartBonus), [0, 250, 2750, 24750]);
+  const { engine } = arena();
+  engine.startGame({ sector: 12 });
+  assert.equal(engine.score, 0);
+  const clear = () => {
+    engine.balls.forEach((ball) => { ball.live = false; });
+    engine.checkGameState();
+  };
+  clear();
+  assert.equal(engine.score, 2750 + 200);
+  engine.nextLevel();
+  clear();
+  assert.equal(engine.score, 2750 + 400);
+  // The bonus is lost with the ships.
+  engine.startGame({ sector: 12 });
+  engine.ships = 1;
+  engine.destroyObject(engine.ship, "wall");
+  engine.checkGameState();
+  assert.equal(engine.score, 0);
+});
+
+test("contact stops paying after 150 points a sector", () => {
+  const { engine } = arena();
+  const ball = emptyField(engine);
+  const touch = () => { engine.bumpContacts.clear(); return engine.scoreBump(engine.ship, ball); };
+  for (let i = 0; i < MAX_BUMP_POINTS + 20; i++) assert.equal(touch(), true); // Contacts still count for theft and spit.
+  assert.equal(engine.score, 150);
+  engine.gameState = "levelComplete";
+  engine.nextLevel();
+  touch();
+  assert.equal(engine.score, 151);
 });
 
 test("clearing a sector pays 100 plus 20 for every ship left, including a ship still arriving", () => {
@@ -156,26 +182,30 @@ test("clearing a sector pays 100 plus 20 for every ship left, including a ship s
   }
 });
 
-test("restarting by choice costs the loss bill and restores five ships and base stats", () => {
+test("restarting by choice costs a ship and restores base stats, but never spends the last ship", () => {
   const { engine } = arena();
   engine.score = 450;
-  engine.ships = 2;
+  engine.ships = 3;
   engine.ship.mass += 0.8;
   engine.ship.acceleration = 1.33;
-  assert.equal(engine.abandonSector(), 100);
-  assert.equal(engine.score, 350);
+  assert.equal(engine.abandonSector(), true);
+  assert.equal(engine.score, 450);
   assert.equal(engine.gameState, "running");
-  assert.equal(engine.ships, 5);
+  assert.equal(engine.ships, 2);
   close(engine.ship.mass, getStartingShipMass(1));
   assert.equal(engine.ship.acceleration, 1.2);
-  for (const state of ["paused", "levelComplete", "sectorLost", "menu"]) {
+  for (const state of ["paused", "levelComplete", "gameOver", "menu"]) {
     engine.gameState = state;
-    engine.ships = 1;
-    assert.equal(engine.abandonSector(), 0);
-    assert.equal(engine.score, 350);
-    assert.equal(engine.ships, 1);
+    assert.equal(engine.abandonSector(), false);
+    assert.equal(engine.ships, 2);
     assert.equal(engine.gameState, state);
   }
+  engine.gameState = "running";
+  engine.ships = 1;
+  const { ship } = engine;
+  assert.equal(engine.abandonSector(), false);
+  assert.equal(engine.ships, 1);
+  assert.equal(engine.ship, ship);
 });
 
 test("balls ignore a shielded ship until it thrusts, then hunt it at once", () => {

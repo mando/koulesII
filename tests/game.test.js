@@ -538,7 +538,7 @@ test("a fast ball cannot tunnel through a black hole", () => {
   assert.equal(engine.score, 10);
 });
 
-test("level progression awards a single bonus and starts the next sector with base stats and five ships", () => {
+test("level progression awards a single bonus and starts the next sector with base stats and two more ships", () => {
   const { engine } = fixture();
   engine.startGame();
   engine.ship.mass += 1.6;
@@ -554,7 +554,7 @@ test("level progression awards a single bonus and starts the next sector with ba
   engine.nextLevel();
   assert.equal(engine.level, 2);
   assert.equal(engine.score, 565);
-  assert.equal(engine.ships, 5);
+  assert.equal(engine.ships, 4);
   close(engine.ship.mass, getStartingShipMass(2));
   assert.equal(engine.ship.acceleration, 1.2);
 });

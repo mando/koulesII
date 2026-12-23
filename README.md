@@ -44,7 +44,7 @@ Either way, strong drag quickly settles the ship when you release thrust, and th
 | ↑ | ← | ↓ | → | Space |
 
 - **Esc** pauses or resumes. Losing window focus also pauses the game and releases held keys.
-- **R** gives up and restarts the current sector. It costs the same as losing the sector (100 points) and restores your five ships; upgrades reset.
+- **R** gives up and restarts the current sector. It costs one ship, so it is unavailable on your last one; upgrades reset.
 - **?** toggles mass and speed labels, including black-hole mass. Speed is shown in arena units per second.
 - **Soundtrack** in the header switches the music and every effect between seven styles at any time, even mid-flight. **Sound on / off** and **Music on / off** switch the effects and the music separately. The browser remembers all three. See [Sound and music](#sound-and-music).
 
@@ -72,17 +72,20 @@ The later letters share the last quarter of returns, which grows more generous w
 
 Knocking the Dark Applepolisher into a wall pays **500 points**. Magnetic holes pay nothing themselves; whatever they swallow pays as if it fell into a hole.
 
-As in the original cooperative game, every tick your ship touches a ball pays a point: a quick bump earns one, and holding a push keeps earning them. Black holes pay nothing for contact.
+As in the original cooperative game, every tick your ship touches a ball pays a point: a quick bump earns one, and holding a push keeps earning them, up to **150 points** a sector. Black holes pay nothing for contact.
 
 ### Ships and shields
 
-As in the original, you get **five ships per sector**, and there is no game over:
+You start each game with **five ships**, and unlike the original they have to last:
 
 - While any ships remain, a wreck's replacement arrives after a **two-second** warning ring. Meanwhile the sector, its surviving Koules, and its reinforcement timers carry on.
-- When no ship is flying or arriving, the sector is lost. It costs **100 points** (never going below zero), and **Retry sector** flies it again. Enter retries straight away.
+- Clearing a sector returns **two ships**, up to five.
+- When no ship is flying or arriving, the **game is over** and your score is final. **Fly again** (or Enter) starts a new game at the sector you were lost in.
 - Ships start each sector shielded for **4 seconds**, and replacements for **8 seconds**. A ring marks the shield. Koules ignore a shielded ship, and bumps cannot move it. Firing the engine drops the shield at once; turning and braking do not. Walls and black holes still destroy shielded ships.
 
-Each cleared sector awards **100 bonus points**, plus **20 points for every ship left**, counting a ship still in its arrival ring. Every sector, retry, and restart gives you five fresh ships. A new mission starts the score at zero.
+Each cleared sector awards **100 bonus points**, plus **20 points for every ship left**, counting a ship still in its arrival ring. A new game starts the score at zero.
+
+As in Tempest, starting at a later sector pays a **start bonus** of **250 points for each sector skipped**, once you clear the sector you started at. It is a little less than those sectors usually earn, so skipping ahead saves time without beating a full run. The menu shows the bonus for the chosen sector.
 
 Movement is tuned to Koules 1.4’s Medium settings, converted from its 25 Hz simulation to smooth 120 Hz physics. Other difficulties change the figures below; see [Difficulty](#difficulty).
 
@@ -96,7 +99,7 @@ Movement is tuned to Koules 1.4’s Medium settings, converted from its 25 Hz si
 
 Black holes still accumulate absorbed mass for debug statistics. Mass affects collision response without reducing thrust acceleration. The Down-to-flip action and optional brake are additions to the original controls.
 
-Ship starts are randomized on each sector, retry, restart, or replacement ship. New sectors reserve at least 150 arena units of clear space beyond the hull before walls or starting enemies, with the ship facing the arena center. Replacement ships find clear positions among the surviving enemies and arrival rings, using a smaller buffer if the crowd requires it, and face the longest clear route when they land. Starting objects do not overlap. Multiplayer and touch controls are not implemented.
+Ship starts are randomized on each sector, restart, or replacement ship. New sectors reserve at least 150 arena units of clear space beyond the hull before walls or starting enemies, with the ship facing the arena center. Replacement ships find clear positions among the surviving enemies and arrival rings, using a smaller buffer if the crowd requires it, and face the longest clear route when they land. Starting objects do not overlap. Multiplayer and touch controls are not implemented.
 
 ### Difficulty
 
@@ -170,7 +173,7 @@ Every soundtrack works the same way:
 - **Effects play in the music's key.** Each note comes from the chord the music is playing, so the same bump sounds different as the chords change; harder hits take higher notes and heavier objects lower ones. Only the shield dropping and menu clicks keep a fixed pitch, and two sounds clash on purpose: Chiptune's black-hole warning and Resonance's lost-ship gong. With the music off, effects use the soundtrack's home key. Sounds that land on the beat wait at most about a sixteenth note, and outside Acid pulse, ship bumps and other collisions sound at once.
 - **Music** has a title theme for the menus and transmissions. Three flight themes rotate every ten sectors (1–10, 11–20, 21–30, then again), and sector 100 has its own boss theme.
 - **Flight music builds with the danger.** Layers join once reinforcements start arriving; when the crowd reaches eight; when a lunatic, inspector, magnetic hole, or tether is in play; or when only two Koules remain. Your last ship brings the most intense layer. Changes land on bar lines, and the music calms down one layer at a time.
-- **Jingles** mark launching a sector, clearing it, losing it, and completing the mission. Pausing muffles the music.
+- **Jingles** mark launching a sector, clearing it, losing the game, and completing the mission. Pausing muffles the music.
 
 To audition everything by ear, visit `http://localhost:3000/sounds.html`. It plays every soundtrack's effect variants, each song at each intensity, and the jingles through the game's own mixer.
 
@@ -184,7 +187,7 @@ A new perspective crawl opens the game over the Three.js starfield. Its original
 - **Replay opening transmission** is available from the main menu, including while a mission is paused. Replaying preserves that mission’s progress.
 - Uncheck **Show sector transmissions** in the menu to launch directly for the current page session. The opening remains available to replay.
 
-Returning from a background tab resumes the crawl; it does not run past while the page is hidden. Losing a ship, retrying a lost sector, or manually restarting does not replay its briefing. All text and visual effects are bundled into the offline export, with no font or asset downloads.
+Returning from a background tab resumes the crawl; it does not run past while the page is hidden. Losing a ship, flying again after a game over, or manually restarting does not replay its briefing. All text and visual effects are bundled into the offline export, with no font or asset downloads.
 
 ## Architecture
 

@@ -47,6 +47,7 @@ export const layout = `
               </div>
               <button id="start-game" class="primary-button">Launch mission <span>↗</span></button>
             </div>
+            <p id="start-bonus" class="start-bonus hidden" aria-live="polite"></p>
             <button id="show-controls" class="secondary-button">Flight manual / controls</button>
             <button id="replay-opening" class="story-replay">Replay opening transmission</button>
             <label class="story-preference"><input id="show-stories" type="checkbox" checked /> Show sector transmissions</label>
@@ -61,18 +62,18 @@ export const layout = `
             <table><caption class="sr-only">Keyboard controls</caption><thead><tr><th>Up</th><th>Left</th><th>Down</th><th>Right</th><th>Brake</th></tr></thead><tbody>
               <tr><td>↑</td><td>←</td><td>↓</td><td>→</td><td>Space</td></tr>
             </tbody></table>
-            <p class="manual-notes"><kbd>Esc</kbd> Pause / resume &nbsp; <kbd>R</kbd> Restart sector* &nbsp; <kbd>?</kbd> Debug stats<br><small>*Costs the same as losing the sector.</small></p>
-            <p class="manual-notes">Balls: 5 / 10 points at a wall, 10 / 20 in a hole, 1 per bump. A cleared sector pays 100 + 20 per ship left. You have five ships per sector, each shielded until it thrusts. Losing them all costs 100 points. Black holes pull ships and balls that come close and absorb them on contact.</p>
+            <p class="manual-notes"><kbd>Esc</kbd> Pause / resume &nbsp; <kbd>R</kbd> Restart sector* &nbsp; <kbd>?</kbd> Debug stats<br><small>*Costs one ship.</small></p>
+            <p class="manual-notes">Balls: 5 / 10 points at a wall, 10 / 20 in a hole, 1 per bump. Bumps stop paying after 150 points a sector. A cleared sector pays 100 + 20 per ship left, then returns two ships, up to five. Each ship is shielded until it thrusts. Lose them all and the game is over. Starting at a later sector pays a bonus once you clear it. Black holes pull ships and balls that come close and absorb them on contact.</p>
             <p class="manual-notes">New threats arrive with a transmission: holes (sector 7), heavy balls (14), magnetic holes (21), spit (32), thieves (42), inspectors (71), lunatics (82), and the Applepolisher (100). Reinforcements appear in warning rings after the countdown.</p>
             <button id="back-to-menu" class="secondary-button">← Back to mission</button>
           </div>
         </section>
-        <section id="sector-lost" class="menu hidden" aria-labelledby="sector-lost-title"><div class="panel">
-          <span class="eyebrow danger" id="loss-penalty">SECTOR LOST</span><h2 id="sector-lost-title">Out of ships.</h2><p>Flight control has spares. It is billing your score.</p><div class="result-score" id="lost-score">0</div><span class="eyebrow">SCORE</span>
-          <button id="retry-sector" class="primary-button">Retry sector <span>↻</span></button><button class="secondary-button return-menu">Main menu</button>
+        <section id="game-over" class="menu hidden" aria-labelledby="game-over-title"><div class="panel">
+          <span class="eyebrow danger" id="final-sector">LOST IN SECTOR 1</span><h2 id="game-over-title">Game over.</h2><p>You are out of ships. Flight control is out of patience.</p><div class="result-score" id="final-score">0</div><span class="eyebrow">FINAL SCORE</span>
+          <button id="fly-again" class="primary-button"><b id="fly-again-label">Fly again</b> <span>↻</span></button><button class="secondary-button return-menu">Main menu</button>
         </div></section>
         <section id="level-complete" class="menu hidden" aria-labelledby="level-complete-title"><div class="panel">
-          <span class="eyebrow accent" id="level-bonus">ARENA CLEARED / +100 POINTS</span><h2 id="level-complete-title">Still in orbit.</h2><p>Flight control has another assignment.</p><div class="result-score" id="level-score">0</div>
+          <span class="eyebrow accent" id="level-bonus">ARENA CLEARED / +100 POINTS</span><h2 id="level-complete-title">Still in orbit.</h2><p id="level-note">Flight control has another assignment.</p><div class="result-score" id="level-score">0</div>
           <button id="next-level" class="primary-button">Next sector <span>↗</span></button><button class="secondary-button return-menu">Main menu</button>
         </div></section>
         <section id="mission-complete" class="menu hidden" aria-labelledby="mission-complete-title"><div class="panel">

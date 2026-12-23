@@ -1,5 +1,5 @@
 /** Fixed-timestep arena simulation, independent of the renderer. */
-import { getSectorPlan, getStartingShipMass, rollLetter, SPAWN_WARNING_SECONDS, MAX_LIVE_OBJECTS, FINAL_SECTOR } from "./progression.js";
+import { getSectorPlan, getStartBonus, getStartingShipMass, rollLetter, SPAWN_WARNING_SECONDS, MAX_LIVE_OBJECTS, FINAL_SECTOR } from "./progression.js";
 import { getContact, touchesWall, SHIP_BOUNDING_RADIUS } from "./collisions.js";
 import { selectKouleTarget, getKouleSteering } from "./steering.js";
 import { WORLD, WORLD_SCALE } from "./world.js";
@@ -71,19 +71,23 @@ const LUNATIC_MASS = 3.14;
 // Points for knocking each enemy out, doubled in a hole. The original paid
 // only bump and letter points; this edition also pays for each kill.
 const KILL_POINTS = { ball_small: 5, ball_large: 10, lunatic: 10, inspector: 20, apple: 500 };
-// Lives follow gameplan.c: the pilot gets five ships per sector. Ships left
-// over pay 20 points each when the sector is cleared; losing every ship costs
-// 100 points and the sector restarts.
-export const SHIPS_PER_SECTOR = 5;
+// Unlike the original, which gave five ships per sector and no game over, one
+// supply of ships lasts the whole game. Clearing a sector pays 20 points for
+// each ship left, then returns some ships. They come from clears rather than
+// points, so stalling for score never earns lives.
+export const STARTING_SHIPS = 5;
+export const MAX_SHIPS = 5;
+export const SHIPS_PER_CLEAR = 2;
 const SHIP_BONUS = 20;
-const SECTOR_LOSS_PENALTY = 100;
 const SECTOR_CLEAR_BONUS = 100;
 // Balls ignore a ship, and bumps cannot move it, until it first thrusts or its
 // shield runs out: 100 ticks at sector start and 200 after a replacement arrives.
 export const START_SHIELD_SECONDS = 100 / 25;
 export const ARRIVAL_SHIELD_SECONDS = 200 / 25;
-// Koules pays a point for every tick the ship touches something.
+// Koules pays a point for every tick the ship touches something. This edition
+// stops paying after this many a sector, so leaning on a ball is not a living.
 const BUMP_POINTS = 1;
+export const MAX_BUMP_POINTS = 150;
 // Bumps make a sound only above this closing speed (arena units per second),
 // scaled to full strength at BUMP_LOUD_SPEED, so a steady push stays quiet.
 const BUMP_SOUND_SPEED = 25;
@@ -146,7 +150,9 @@ export class GameEngine {
     this.controlMode = "direct";
     this.level = 1;
     this.score = 0;
-    this.ships = SHIPS_PER_SECTOR;
+    this.ships = STARTING_SHIPS;
+    this.startBonus = 0;
+    this.bumpPoints = 0;
     this.accumulator = 0;
     this.nextObjectId = 0;
     this.nextSpawnId = 0;
@@ -199,6 +205,9 @@ export class GameEngine {
     // The original's menu could start any sector up to the furthest reached.
     this.level = Number.isInteger(sector) ? Math.min(Math.max(sector, 1), FINAL_SECTOR) : 1;
     this.score = 0;
+    this.ships = STARTING_SHIPS;
+    // Paid when the first sector is cleared, to make up for those skipped.
+    this.startBonus = getStartBonus(this.level);
     this.initLevel();
     this.gameState = "running";
     this.notify();
@@ -213,6 +222,7 @@ export class GameEngine {
     this.spawnAccumulator = 0;
     this.bumpClock = 0;
     this.bumpContacts.clear();
+    this.bumpPoints = 0;
     this.pressureKey = null;
     this.sectorPlan = getSectorPlan(this.level);
     this.applyDifficulty();
@@ -223,7 +233,6 @@ export class GameEngine {
 
   initLevel() {
     this.clearGame();
-    this.ships = SHIPS_PER_SECTOR;
     if (this.sectorPlan.finale) this.placeFinaleShip();
     else this.placeShip();
     const initialTypes = [
@@ -764,7 +773,10 @@ export class GameEngine {
     const key = a.id < b.id ? `${a.id}:${b.id}` : `${b.id}:${a.id}`;
     if (this.bumpContacts.has(key)) return false;
     this.bumpContacts.add(key);
-    this.addScore(BUMP_POINTS);
+    if (this.bumpPoints < MAX_BUMP_POINTS) {
+      this.bumpPoints += BUMP_POINTS;
+      this.addScore(BUMP_POINTS);
+    }
     return true;
   }
 
@@ -859,10 +871,9 @@ export class GameEngine {
     // A ship in a warning ring still counts.
     const flying = this.ship?.live || this.pendingSpawns.some((spawn) => spawn.type === "rocket");
     if (!flying) {
-      this.gameState = "sectorLost";
+      this.gameState = "gameOver";
       this.pendingSpawns = [];
-      const penalty = this.chargeSectorLoss();
-      this.emit("sectorLost", { ...this.snapshot(), penalty });
+      this.emit("gameOver", this.snapshot());
       this.notify();
     } else if (this.sectorPlan.finale ? !this.objects.some((obj) => obj.live && obj.type === "apple") :
       !this.balls.some((ball) => ball.live) && !this.pendingSpawns.some(isEnemySpawn)) {
@@ -872,17 +883,14 @@ export class GameEngine {
       this.pendingSpawns = [];
       const shipsLeft = this.ships;
       const shipBonus = shipsLeft * SHIP_BONUS;
-      this.addScore(SECTOR_CLEAR_BONUS + shipBonus);
+      const { startBonus } = this;
+      this.startBonus = 0;
+      const shipsEarned = final ? 0 : Math.min(SHIPS_PER_CLEAR, Math.max(0, MAX_SHIPS - this.ships));
+      this.ships += shipsEarned;
+      this.addScore(SECTOR_CLEAR_BONUS + shipBonus + startBonus);
       this.emit(final ? "missionComplete" : "levelComplete",
-        { ...this.snapshot(), sectorBonus: SECTOR_CLEAR_BONUS, shipsLeft, shipBonus });
+        { ...this.snapshot(), sectorBonus: SECTOR_CLEAR_BONUS, shipsLeft, shipBonus, startBonus, shipsEarned });
     }
-  }
-
-  chargeSectorLoss() {
-    // The source takes 100 points; this edition's score never drops below zero.
-    const penalty = Math.min(this.score, SECTOR_LOSS_PENALTY);
-    this.score -= penalty;
-    return penalty;
   }
 
   addScore(points) {
@@ -906,12 +914,12 @@ export class GameEngine {
   }
 
   abandonSector() {
-    // Restarting by choice costs the same as losing every ship, so a fresh
-    // set of five ships is never free.
-    if (this.gameState !== "running") return 0;
-    const penalty = this.chargeSectorLoss();
+    // Restarting by choice costs a ship, so the last ship cannot. Returns
+    // whether the sector restarted.
+    if (this.gameState !== "running" || this.ships <= 1) return false;
+    this.ships--;
     this.restartLevel();
-    return penalty;
+    return true;
   }
 
   pause() {

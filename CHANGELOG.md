@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [2026-12-22]
 
 ### Added
+- A Tempest-style start bonus: starting at a later sector pays 250 points for each sector skipped, once the starting sector is cleared.
 - A gentler introduction to heavy balls. They arrive 2.5 times less often than in the original at sector 14, easing back to its rate by sector 30, because their debut made sectors abruptly harder.
 - Gravity for ordinary black holes. They pull ships, balls, lunatics, and inspectors within 165 arena units, at up to 25% of a ball’s thrust in sector 7, rising to 50% from sector 21. Shielded ships are immune, and overlapping holes never pull harder than one. To balance it, at most 4 ordinary holes can be open at once, rising to 8 by the last sectors, instead of the original’s 4 more every sector.
 - An animated background. The grid bends around black holes, more so around magnetic ones, and ripples when something explodes; three layers of stars drift, twinkle, and slide against the ship. It freezes on pause, and with the system's reduced-motion setting the ripples, drift, and twinkle are off.
@@ -33,6 +34,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Sound and music now start in Safari. Safari can start its audio as interrupted rather than suspended, which the game didn't recognize, so clicks never turned the sound on. On phones and tablets, sound now also starts when a tap ends, which is the only point at which those browsers allow it.
 
 ### Changed
+- Losing every ship now ends the game. Five ships last the whole game instead of one sector; clearing a sector returns two, up to five. The 100-point bill for a lost sector is gone, and **R** costs a ship instead of points.
+- Contact with balls stops paying after 150 points a sector.
 - The old square-wave beeps are gone, along with the collision click that played on every contact.
 - The main menu shows every steering and difficulty choice as a row of buttons instead of a dropdown, so they match the game’s look in every browser. In Chrome and Edge, the Soundtrack list opens in the game’s style too; other browsers show their standard list.
 - Sectors past 99 no longer repeat sector 99’s pacing; sector 100 is the final sector.

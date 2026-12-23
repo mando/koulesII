@@ -263,7 +263,7 @@ test("wall knockouts return quiet colored letter balls that the pilot collects b
   await expect.poll(() => page.evaluate(() => window.koulesGame.view.renderer.info.memory.textures)).toBe(textureBaseline);
 });
 
-test("level-clear and sector-lost screens preserve the right state", async ({ page }) => {
+test("level-clear and game-over screens preserve the right state", async ({ page }) => {
   await page.getByRole("button", { name: "Launch mission" }).click();
   await page.evaluate(() => {
     const engine = window.koulesGame.gameEngine;
@@ -275,6 +275,7 @@ test("level-clear and sector-lost screens preserve the right state", async ({ pa
   await expect(page.locator("#level-complete")).toBeVisible();
   await expect(page.locator("#level-bonus")).toHaveText("ARENA CLEARED / +100 + 3 SHIPS × 20");
   await expect(page.locator("#level-score")).toHaveText("160");
+  await expect(page.locator("#level-note")).toHaveText("Flight control found you 2 more ships.");
   await page.getByRole("button", { name: "Next sector" }).click();
   expect(await page.evaluate(() => window.koulesGame.gameEngine.level)).toBe(2);
   expect(await page.evaluate(() => {
@@ -288,22 +289,27 @@ test("level-clear and sector-lost screens preserve the right state", async ({ pa
     engine.ships = 1;
     engine.destroyObject(engine.ship, "wall");
   });
-  await expect(page.locator("#sector-lost")).toBeVisible();
-  await expect(page.locator("#loss-penalty")).toHaveText("SECTOR LOST / −100 POINTS");
-  await expect(page.locator("#lost-score")).toHaveText("130");
-  await expect(page.locator("#game-status")).toHaveText("SECTOR LOST");
-  await expect(page.locator("#retry-sector")).toBeFocused();
+  await expect(page.locator("#game-over")).toBeVisible();
+  await expect(page.locator("#final-sector")).toHaveText("LOST IN SECTOR 2");
+  await expect(page.locator("#final-score")).toHaveText("230");
+  await expect(page.locator("#game-status")).toHaveText("GAME OVER");
+  await expect(page.locator("#fly-again")).toBeFocused();
+  await expect(page.locator("#fly-again")).toContainText("Fly again from sector 2");
   await expect(page.locator("#notification")).toBeHidden();
-  await page.screenshot({ path: "test-results/sector-lost.png" });
+  await page.screenshot({ path: "test-results/game-over.png" });
   await page.keyboard.press("Enter");
-  await expect(page.locator("#sector-lost")).toBeHidden();
-  expect(await page.evaluate(() => window.koulesGame.gameEngine.snapshot())).toMatchObject({ score: 130, ships: 5, level: 2 });
+  await expect(page.locator("#game-over")).toBeHidden();
+  expect(await page.evaluate(() => window.koulesGame.gameEngine.snapshot())).toMatchObject({ score: 0, ships: 5, level: 2 });
   expect(await page.evaluate(() => window.koulesGame.gameEngine.gameState)).toBe("running");
   await expect(page.locator("#ships")).toHaveText("5");
   await expect(page.locator("#game-status")).toHaveText("FLIGHT IN PROGRESS");
+  // Starting past sector 1 pays its bonus with the first clear.
+  await page.evaluate(() => window.koulesGame.gameEngine.balls.forEach((ball) => { ball.live = false; }));
+  await expect(page.locator("#level-note")).toHaveText("Start bonus: +250 points.");
+  await expect(page.locator("#level-score")).toHaveText("450");
 });
 
-test("the ship count, shields that show until thrust, and R billing the sector", async ({ page }) => {
+test("the ship count, shields that show until thrust, and R costing a ship", async ({ page }) => {
   await page.getByRole("button", { name: "Launch mission" }).click();
   const shield = () => page.evaluate(() => {
     const { gameEngine: engine, view } = window.koulesGame;
@@ -326,9 +332,12 @@ test("the ship count, shields that show until thrust, and R billing the sector",
   await expect.poll(shield).toBe(true); // The replacement arrives shielded.
   await page.evaluate(() => { window.koulesGame.gameEngine.score = 340; });
   await page.keyboard.press("r");
-  await expect(page.locator("#notification")).toHaveText("Sector restarted · −100 points");
-  expect(await page.evaluate(() => window.koulesGame.gameEngine.snapshot())).toMatchObject({ score: 240, ships: 5 });
-  await expect(page.locator("#ships")).toHaveText("5");
+  await expect(page.locator("#notification")).toHaveText("Sector restarted · −1 ship");
+  expect(await page.evaluate(() => window.koulesGame.gameEngine.snapshot())).toMatchObject({ score: 340, ships: 3 });
+  await expect(page.locator("#ships")).toHaveText("3");
+  await page.evaluate(() => { window.koulesGame.gameEngine.ships = 1; });
+  await page.keyboard.press("r");
+  await expect(page.locator("#notification")).toHaveText("Last ship · no restarts");
 });
 
 test("a heavy ball knocked into a wall can return in place as a small letter ball", async ({ page }) => {
@@ -500,7 +509,7 @@ test("sector briefings freeze progress, auto-complete, and do not replay on rest
   const before = await page.evaluate(() => window.koulesGame.gameEngine.snapshot());
   await page.waitForTimeout(120);
   expect(await page.evaluate(() => window.koulesGame.gameEngine.snapshot())).toEqual(before);
-  expect(before).toMatchObject({ score: 650, ships: 5, level: 7 });
+  expect(before).toMatchObject({ score: 650, ships: 2, level: 7 });
   expect(before.ship.mass - before.ship.baseMass).toBe(0); // Upgrades last one sector.
   expect(before.ship.acceleration).toBe(1.2);
   await page.keyboard.press("Escape");
@@ -595,6 +604,7 @@ test("the furthest sector is saved, and the menu can start any sector up to it",
   await page.locator("#show-stories").uncheck();
   await expect(sector).toHaveAttribute("max", "37");
   await expect(sector).toHaveValue("12");
+  await expect(page.locator("#start-bonus")).toHaveText("+2,750 points when you clear sector 12");
   await page.screenshot({ path: "test-results/sector-picker.png" });
   await later.click();
   await expect(sector).toHaveValue("13");
