@@ -62,7 +62,7 @@ export const layout = `
               <tr><td>↑</td><td>←</td><td>↓</td><td>→</td><td>Space</td></tr>
             </tbody></table>
             <p class="manual-notes"><kbd>Esc</kbd> Pause / resume &nbsp; <kbd>R</kbd> Restart sector* &nbsp; <kbd>?</kbd> Debug stats<br><small>*Costs the same as losing the sector.</small></p>
-            <p class="manual-notes">Balls: 5 / 10 points at a wall, 10 / 20 in a hole, 1 per bump. A cleared sector pays 100 + 20 per ship left. You have five ships per sector, each shielded until it thrusts. Losing them all costs 100 points. Black holes absorb on contact.</p>
+            <p class="manual-notes">Balls: 5 / 10 points at a wall, 10 / 20 in a hole, 1 per bump. A cleared sector pays 100 + 20 per ship left. You have five ships per sector, each shielded until it thrusts. Losing them all costs 100 points. Black holes pull ships and balls that come close and absorb them on contact.</p>
             <p class="manual-notes">New threats arrive with a transmission: holes (sector 7), heavy balls (14), magnetic holes (21), spit (32), thieves (42), inspectors (71), lunatics (82), and the Applepolisher (100). Reinforcements appear in warning rings after the countdown.</p>
             <button id="back-to-menu" class="secondary-button">← Back to mission</button>
           </div>

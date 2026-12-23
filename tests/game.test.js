@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { GameEngine, PHYSICS_STEP, WORLD } from "../src/game/GameEngine.js";
-import { getStartingShipMass } from "../src/game/progression.js";
+import { GameEngine, PHYSICS_STEP, WORLD, GRAVITY_REACH } from "../src/game/GameEngine.js";
+import { getSectorPlan, getStartingShipMass } from "../src/game/progression.js";
 import { getContact } from "../src/game/collisions.js";
 
 const WORLD_SCALE = WORLD.width / 640;
@@ -364,17 +364,57 @@ test("motion does not change when collision detection subdivides a step", () => 
   for (const key of ["x", "y", "vx", "vy"]) close(rocketA[key], rocketB[key]);
 });
 
-test("ordinary holes do not attract ships or balls", () => {
+// The acceleration gravity gives one object, in original pixels a tick per tick.
+function gravityOn(engine, obj) {
+  const pull = engine.collectPulls().get(obj) ?? { x: 0, y: 0 };
+  const unit = engine.tickForce(1, obj.mass);
+  return { x: pull.x / unit, y: pull.y / unit };
+}
+
+test("ordinary holes pull ships and balls alike, only within reach, and never move", () => {
   const { engine } = fixture();
   const rocket = emptyArena(engine);
-  const ball = engine.createGameObject({ type: "ball_small", x: 400, y: 350 });
+  engine.sectorPlan = getSectorPlan(21);
+  const reach = GRAVITY_REACH * WORLD_SCALE;
   const hole = engine.createGameObject({ type: "hole", x: 500, y: 350 });
+  Object.assign(rocket, { x: hole.x - reach / 2, y: hole.y });
+  const ball = engine.createGameObject({ type: "ball_large", x: hole.x + reach / 2, y: hole.y });
+  const far = engine.createGameObject({ type: "ball_small", x: hole.x, y: hole.y + reach });
+  close(gravityOn(engine, rocket).x, 0.3);
+  close(gravityOn(engine, ball).x, -0.3);
+  assert.deepEqual(gravityOn(engine, far), { x: 0, y: 0 });
+  rocket.shield = 1;
+  assert.deepEqual(gravityOn(engine, rocket), { x: 0, y: 0 });
   engine.updatePhysics(1 / 25);
-  assert.equal(rocket.vx, 0);
-  assert.equal(rocket.vy, 0);
-  assert.ok(ball.vx < 0); // Chases the ship to its left, ignoring the hole to its right.
-  assert.equal(hole.x, 500);
-  assert.equal(hole.y, 350);
+  assert.deepEqual([hole.x, hole.y], [500, 350]);
+});
+
+test("a ship can always out-thrust crowded holes, even beside a magnet", () => {
+  const { engine } = fixture();
+  const rocket = emptyArena(engine);
+  engine.sectorPlan = getSectorPlan(99);
+  Object.assign(rocket, { x: 480, y: 360 });
+  for (const dy of [-40, 0, 40]) engine.createGameObject({ type: "hole", x: 530, y: 360 + dy });
+  const crowd = gravityOn(engine, rocket);
+  assert.ok(Math.hypot(crowd.x, crowd.y) <= 0.6 + 1e-9);
+  engine.createGameObject({ type: "magnet", x: 530, y: 400 });
+  const both = gravityOn(engine, rocket);
+  assert.ok(Math.hypot(both.x, both.y) <= 0.96 + 1e-9);
+});
+
+test("heavy balls start out rare at sector 14 and reach the original rate by sector 30", () => {
+  const roll = (n) => getSectorPlan(n).reinforcements.find(({ type }) => type === "ball_large").roll;
+  const original = (n) => 700 + Math.floor((111 - n) / 3) + Math.floor(2024 / (n - 1));
+  assert.equal(roll(14), Math.round(original(14) * 2.5));
+  assert.equal(roll(22), Math.round(original(22) * 1.75));
+  for (const n of [30, 50, 99]) assert.equal(roll(n), original(n));
+});
+
+test("hole gravity grows from sector 7 to 21, and few holes can be open at once", () => {
+  assert.deepEqual([7, 14, 21, 99].map((n) => Number(getSectorPlan(n).gravity.toFixed(2))), [0.3, 0.45, 0.6, 0.6]);
+  assert.equal(getSectorPlan(100).gravity, 0);
+  const limit = (n) => getSectorPlan(n).reinforcements.find(({ type }) => type === "hole").limit;
+  assert.deepEqual([7, 16, 21, 99].map(limit), [4, 4, 5, 8]);
 });
 
 test("both ball sizes chase the living ship, and head for the center once it is wrecked", () => {

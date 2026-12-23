@@ -50,7 +50,7 @@ Either way, strong drag quickly settles the ship when you release thrust, and th
 
 ## Gameplay
 
-Clear all balls, lunatics, and inspectors to advance. Every ball chases your ship, falling back toward the center while it is shielded or gone. Walls destroy balls and ships. Ordinary black holes are passive hazards: they absorb anything that touches them without attracting nearby objects. Later sectors add the original’s other threats; see [Later threats](#later-threats).
+Clear all balls, lunatics, and inspectors to advance. Every ball chases your ship, falling back toward the center while it is shielded or gone. Walls destroy balls and ships. Ordinary black holes absorb anything that touches them and pull ships and enemies within 165 arena units, a change from the original. The pull rises evenly from the edge to the center, where it is 25% of a ball’s thrust at sector 7 and 50% from sector 21. Overlapping holes never pull harder than one, a shielded ship is immune, and at most 4 holes (8 by the last sectors) can be open at once. Later sectors add the original’s other threats; see [Later threats](#later-threats).
 
 ### Letter balls
 
@@ -128,8 +128,8 @@ The roster follows the original cooperative pacing. Collected upgrades never cha
 | --- | --- |
 | 1 | Four ordinary balls; no holes, heavy balls, or reinforcements. Letter balls are available. |
 | 2 onward | Delayed ordinary-ball reinforcements become eligible, subject to density limits. |
-| 7 onward | Passive holes can arrive after the reinforcement grace period. |
-| 14 onward | Heavy-ball reinforcements become eligible. They have mass 8 versus an ordinary ball’s 3. |
+| 7 onward | Black holes, which pull anything nearby, can arrive after the reinforcement grace period. |
+| 14 onward | Heavy-ball reinforcements become eligible. They have mass 8 versus an ordinary ball’s 3. They start 2.5 times rarer than in the original and reach its rate by sector 30. |
 | 21 onward | Magnetic holes can arrive. |
 | 32 onward | Balls can spit tethers at ships. |
 | 42 / 52 / 62 onward | Thief (T), goodie (G), and thief-toolkit (S) letters can appear. |

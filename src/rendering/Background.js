@@ -40,10 +40,10 @@ const GRID_VERTEX = `
       vec4 well = uWells[i];
       vec2 toward = well.xy - home;
       float d = max(length(toward), 0.001);
-      // Ordinary holes only dimple the grid next to them, because they do not
-      // pull. Magnets draw it in from far away, in waves that fall inward.
-      float reach = mix(48.0, 180.0, well.w);
-      float depth = mix(15.0, 60.0, well.w) * well.z;
+      // Ordinary holes bend the grid as far as their gravity reaches. Magnets
+      // draw it in from farther away, in waves that fall inward.
+      float reach = mix(95.0, 180.0, well.w);
+      float depth = mix(34.0, 60.0, well.w) * well.z;
       float falloff = exp(-(d * d) / (reach * reach));
       float wave = 1.0 + well.w * 0.22 * sin(d * 0.05 + uTime * 4.0);
       shift += toward / d * min(depth * falloff * wave, d * 0.7);

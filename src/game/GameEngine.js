@@ -57,6 +57,11 @@ const LETTER_POINTS = { A: 10, M: 10, T: -30, G: 30, S: 30 };
 // tick per tick, at most 80% of a ball's thrust (update_forces()).
 const MAGNET_PULL = 200;
 const MAGNET_MAX_PULL = 0.8;
+// Ordinary holes, unlike the original's, pull ships and enemies alike, but only
+// within this many original pixels. The pull rises evenly from nothing at the
+// edge to the sector's full gravity at the center. Overlapping holes together
+// never pull harder than one, so there is always thrust left to escape with.
+export const GRAVITY_REACH = 110;
 // A spit tether is a spring with a rest length of 64 pixels: 1/8 pixel a tick
 // per tick for each pixel stretched, three times as stiff when compressed.
 const SPIT_LENGTH = 64;
@@ -529,6 +534,7 @@ export class GameEngine {
       pulls.set(obj, pull);
     };
     this.pullMagnets(add);
+    this.pullGravity(pulls, add);
     this.pullTethers(add);
     return pulls;
   }
@@ -545,6 +551,42 @@ export class GameEngine {
       const pull = Math.min(BASE_ACCELERATION * MAGNET_PULL / (distance / WORLD_SCALE), BASE_ACCELERATION * MAGNET_MAX_PULL);
       const force = this.tickForce(pull, ship.mass);
       add(ship, dx / distance * force, dy / distance * force);
+    }
+  }
+
+  pullGravity(pulls, add) {
+    const { gravity } = this.sectorPlan;
+    const holes = this.objects.filter((obj) => obj.live && obj.type === "hole");
+    if (!gravity || !holes.length) return;
+    const reach = GRAVITY_REACH * WORLD_SCALE;
+    for (const obj of this.objects) {
+      // The Applepolisher is too heavy to care, and a shield holds a ship still.
+      if (!obj.live || isHole(obj) || obj.type === "apple" || obj.shield > 0) continue;
+      let x = 0;
+      let y = 0;
+      for (const hole of holes) {
+        const dx = hole.x - obj.x;
+        const dy = hole.y - obj.y;
+        const distance = Math.hypot(dx, dy);
+        if (distance === 0 || distance >= reach) continue;
+        const pull = gravity * (1 - distance / reach);
+        x += dx / distance * pull;
+        y += dy / distance * pull;
+      }
+      const total = Math.hypot(x, y);
+      if (total === 0) continue;
+      const force = this.tickForce(Math.min(1, gravity / total), obj.mass);
+      x *= force;
+      y *= force;
+      // Beside a magnet, the two together stay within a magnet's own strongest pull.
+      const magnet = pulls.get(obj);
+      if (magnet) {
+        const limit = Math.max(Math.hypot(magnet.x, magnet.y), this.tickForce(BASE_ACCELERATION * MAGNET_MAX_PULL, obj.mass));
+        const scale = Math.min(1, limit / Math.hypot(magnet.x + x, magnet.y + y));
+        x = (magnet.x + x) * scale - magnet.x;
+        y = (magnet.y + y) * scale - magnet.y;
+      }
+      add(obj, x, y);
     }
   }
 

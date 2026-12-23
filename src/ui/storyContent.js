@@ -37,7 +37,7 @@ const SECTOR_STORIES = new Map([
     paragraphs: [
       "Navigation has approved this region for black-hole formation. Nobody remembers asking navigation.",
       "From this sector, holes can join the reinforcements. A warning ring marks each arrival. Move clear before one forms.",
-      "Holes do not pull you in. They wait for you to make your own arrangements. Lead the pursuing balls toward one, then take a different route yourself.",
+      "Holes pull at anything nearby, you and the Koules alike, and harder deeper into the program. Your engine can always win the argument, if you start it early. Lead the pursuing balls past one, then take a wider route yourself.",
     ],
   }],
   [10, {
@@ -59,7 +59,7 @@ const SECTOR_STORIES = new Map([
   [21, {
     title: "Something new in the dark.",
     paragraphs: [
-      "The Koules are not stupid. They have developed a hole that pulls, and they have started deploying it.",
+      "The Koules are not stupid. They have developed a hole that pulls only you, and they have started deploying it.",
       "Magnetic holes arrive in blue rings. They drag every ship toward them, harder the closer you get, up to most of your engine’s thrust. Koules do not feel the pull. Neither does a ship that has not yet fired its engine.",
       "Each one collapses after swallowing a single thing. Feed it a ball and the problem goes away. Feed it yourself and so do you.",
     ],

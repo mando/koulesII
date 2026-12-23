@@ -31,6 +31,22 @@ export function rollLetter(sector, random, pastGrace) {
   return null;
 }
 
+/** How hard ordinary holes pull at their center, in original pixels a tick per
+ * tick (a ball's thrust is 1.2): gentle at sector 7, full from sector 21.
+ */
+export function getHoleGravity(sector) {
+  const ramp = Math.min(1, Math.max(0, (Math.trunc(sector) - 7) / 14));
+  return 0.3 + 0.3 * ramp;
+}
+
+/** How many times rarer heavy balls are than in the original: 2.5 when they
+ * first appear at sector 14, easing to the original's rate by sector 30, so
+ * their arrival is not a sudden jump in difficulty.
+ */
+export function getHeavyRarity(sector) {
+  return 1 + 1.5 * Math.min(1, Math.max(0, (30 - Math.trunc(sector)) / 16));
+}
+
 export function getSectorPlan(sector) {
   const level = Math.min(FINAL_SECTOR - 1, Math.max(0, Math.trunc(sector) - 1));
   // From sector 32, a ball touched by a ship may spit a tether at it: one
@@ -40,7 +56,7 @@ export function getSectorPlan(sector) {
     // The Applepolisher waits in the middle of nine balls. Balls keep coming
     // with no grace period, and heavy balls now and then.
     return {
-      finale: true, initialSmall: 9, initialHeavy: 0, graceTicks: 0, graceSeconds: 0, spitOdds,
+      finale: true, initialSmall: 9, initialHeavy: 0, graceTicks: 0, graceSeconds: 0, spitOdds, gravity: 0,
       reinforcements: [
         { type: "ball_small", limit: 15, roll: 40 },
         { type: "ball_large", limit: 3, roll: 3000 },
@@ -63,11 +79,13 @@ export function getSectorPlan(sector) {
     roll: 800 + 110 - level,
   });
   if (level > 5) reinforcements.push({
-    type: "hole", limit: 4 * (level - 5), roll: 412 + Math.floor(512 / level),
+    // Ordinary holes never leave. The original allowed 4 × (level − 5) of them,
+    // far too many now that they pull.
+    type: "hole", limit: Math.min(4 * (level - 5), 4 + Math.floor(level / 20)), roll: 412 + Math.floor(512 / level),
   });
   if (level > heavyThreshold) reinforcements.push({
     type: "ball_large", limit: 4 * (level - heavyThreshold),
-    roll: 700 + Math.floor((110 - level) / 3) + Math.floor(2024 / level),
+    roll: Math.round((700 + Math.floor((110 - level) / 3) + Math.floor(2024 / level)) * getHeavyRarity(sector)),
   });
   if (level >= 70) reinforcements.push({
     type: "inspector", limit: Math.floor(level / 70), roll: 1500 + 10 * (110 - level),
@@ -82,6 +100,7 @@ export function getSectorPlan(sector) {
     graceTicks,
     graceSeconds: graceTicks / 25,
     spitOdds,
+    gravity: getHoleGravity(sector),
     reinforcements,
   };
 }

@@ -7,7 +7,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [2026-12-22]
 
 ### Added
-- An animated background. The grid dimples beside black holes, is drawn in from afar by magnetic ones, and ripples when something explodes; three layers of stars drift, twinkle, and slide against the ship. It freezes on pause, and with the system's reduced-motion setting the ripples, drift, and twinkle are off.
+- A gentler introduction to heavy balls. They arrive 2.5 times less often than in the original at sector 14, easing back to its rate by sector 30, because their debut made sectors abruptly harder.
+- Gravity for ordinary black holes. They pull ships, balls, lunatics, and inspectors within 165 arena units, at up to 25% of a ball’s thrust in sector 7, rising to 50% from sector 21. Shielded ships are immune, and overlapping holes never pull harder than one. To balance it, at most 4 ordinary holes can be open at once, rising to 8 by the last sectors, instead of the original’s 4 more every sector.
+- An animated background. The grid bends around black holes, more so around magnetic ones, and ripples when something explodes; three layers of stars drift, twinkle, and slide against the ship. It freezes on pause, and with the system's reduced-motion setting the ripples, drift, and twinkle are off.
 - Sparks modeled on the original’s point effects, drawn in one batch. Deaths explode into one spark per square pixel of the object at original size (about 200 for a ball, 800 for a heavy ball, and 600 for a ship) that fly up to 450 arena units per second and last up to 4.4 seconds. Thrusting ships spray an exhaust plume, and arrivals gather a cloud of sparks onto their landing point during the two-second warning. A ball returning as a letter flashes in its letter color instead of exploding.
 - Bump points from the original cooperative game: every 25 Hz tick the ship touches a ball pays 1 point.
 - The original’s later threats, each announced by a new transmission:
