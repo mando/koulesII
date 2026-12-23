@@ -2,7 +2,7 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   base: "./",
-  server: { port: 3000, open: true, host: true },
+  server: { port: 3000, open: true, host: true, allowedHosts: ["localhost", "euler.local"] },
   build: {
     target: "es2022",
     outDir: "dist",
