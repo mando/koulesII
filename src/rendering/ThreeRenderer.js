@@ -3,6 +3,7 @@ import { WORLD, SHIP_COLOR, LETTER_COLORS, OBJECT_RADII, HOLE_TYPES } from "../g
 import { WORLD_SCALE } from "../game/world.js";
 import { SHIP_OUTLINE, SHIP_BEVEL_SIZE, SHIP_BOUNDING_RADIUS } from "../game/collisions.js";
 import { ParticleField } from "./ParticleField.js";
+import { Background } from "./Background.js";
 
 function disposeObject(root) {
   root.traverse((object) => {
@@ -91,22 +92,14 @@ export class ThreeRenderer {
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
     this.renderer.setSize(width, height, false);
+    this.background.setSize(width, height, this.renderer.getPixelRatio());
     this.particles.setScale(SPARK_SIZE, Math.min(width / WORLD.width, height / WORLD.height));
   }
 
   createArena() {
-    const vertices = [];
-    for (let x = 0; x <= WORLD.width; x += 48) vertices.push(x, 0, -30, x, WORLD.height, -30);
-    for (let y = 0; y <= WORLD.height; y += 48) vertices.push(0, y, -30, WORLD.width, y, -30);
-    const grid = new THREE.BufferGeometry();
-    grid.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
-    this.arena.add(new THREE.LineSegments(grid, new THREE.LineBasicMaterial({ color: 0x17314b, transparent: true, opacity: 0.3 })));
-
-    const stars = [];
-    for (let i = 0; i < 220; i++) stars.push(Math.random() * WORLD.width, Math.random() * WORLD.height, -20);
-    const starGeometry = new THREE.BufferGeometry();
-    starGeometry.setAttribute("position", new THREE.Float32BufferAttribute(stars, 3));
-    this.scene.add(new THREE.Points(starGeometry, new THREE.PointsMaterial({ color: 0x7298bb, size: 1.4, sizeAttenuation: false, transparent: true, opacity: 0.7 })));
+    this.background = new Background(WORLD);
+    this.arena.add(this.background.grid);
+    this.scene.add(this.background.stars);
 
     const border = new THREE.BufferGeometry().setFromPoints([
       new THREE.Vector3(2, 2, 0), new THREE.Vector3(WORLD.width - 2, 2, 0),
@@ -351,9 +344,18 @@ export class ThreeRenderer {
         this.views.delete(id);
       }
     }
-    this.particles.update(engine.gameState === "paused" ? 0 : seconds);
+    const elapsed = engine.gameState === "paused" ? 0 : seconds;
+    this.particles.update(elapsed);
+    this.syncBackground(engine, elapsed);
     this.syncSpawnWarnings(engine.pendingSpawns);
     this.syncTethers(engine);
+  }
+
+  syncBackground(engine, seconds) {
+    const holes = engine.objects.filter((obj) => obj.live && HOLE_TYPES.has(obj.type))
+      .map(({ id, x, y, type }) => ({ id, x, y: WORLD.height - y, magnet: type === "magnet" }));
+    const { ship } = engine;
+    this.background.update(seconds, holes, ship?.live ? { x: ship.x, y: WORLD.height - ship.y } : null);
   }
 
   syncTethers(engine) {
@@ -461,6 +463,8 @@ export class ThreeRenderer {
       }
       return;
     }
+    // Bigger things shake the grid harder, up to a ship's worth.
+    this.background.ripple(x, y3, Math.min(1, radius / OBJECT_RADII.rocket));
     // explosion(): sparks evenly spaced around the circle, each at a random
     // speed of up to 12 pixels a tick, lasting 10 to 110 ticks.
     const count = sparkCount(radius);
@@ -478,6 +482,7 @@ export class ThreeRenderer {
     this.spawnViews.forEach(disposeObject);
     this.spawnViews.clear();
     this.particles.clear();
+    this.background.clear();
   }
 
   setCinematic(active) {

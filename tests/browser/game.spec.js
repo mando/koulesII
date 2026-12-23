@@ -1213,3 +1213,36 @@ test("deaths, arrivals, bumps, letters, theft, tethers, and the shield each soun
   for (const name of ["steal", "tether"]) expect(sequence(chiptune)).toContain(name);
   expect(sequence(chiptune).filter((name) => name === "shieldDrop")).toHaveLength(1);
 });
+
+test("the background bends around holes, ripples on explosions, freezes on pause, and respects reduced motion", async ({ page }) => {
+  await page.getByRole("button", { name: "Launch mission" }).click();
+  await page.evaluate(() => {
+    const engine = window.koulesGame.gameEngine;
+    engine.clearGame();
+    engine.createGameObject({ type: "rocket", x: 480, y: 360 });
+    engine.createGameObject({ type: "ball_small", x: 900, y: 60 }); // Keeps the sector open.
+    engine.createGameObject({ type: "hole", x: 200, y: 600 });
+    engine.createGameObject({ type: "magnet", x: 760, y: 600 });
+    window.koulesGame.view.createExplosion({ x: 480, y: 100, color: 0xffffff });
+  });
+  const read = () => page.evaluate(() => {
+    const { time, ripples, wells } = window.koulesGame.view.background;
+    return { time, ripples: ripples.map(({ age }) => age), magnets: [...wells.values()].map(({ magnet }) => magnet) };
+  });
+  await expect.poll(async () => (await read()).magnets.sort()).toEqual([false, true]);
+  expect((await read()).ripples).toHaveLength(1);
+  await page.evaluate(() => { window.koulesGame.gameEngine.gameState = "paused"; });
+  const frozen = await read();
+  await page.waitForTimeout(150);
+  expect(await read()).toEqual(frozen);
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.evaluate(() => {
+    window.koulesGame.gameEngine.gameState = "running";
+    window.koulesGame.view.createExplosion({ x: 480, y: 100, color: 0xffffff });
+  });
+  await page.waitForTimeout(150);
+  const still = await read();
+  expect(still.ripples).toEqual([]);
+  expect(still.time).toBe(frozen.time);
+});
