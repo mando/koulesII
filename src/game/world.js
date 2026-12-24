@@ -31,6 +31,12 @@ export function fitWorld({ width, height }) {
   return { width: snap(Math.sqrt(area * aspect)), height: snap(Math.sqrt(area / aspect)) };
 }
 
+/** Whether something from another player is a size fitWorld() could give. */
+export function isArena(size) {
+  const fits = (length) => Number.isInteger(length) && length % GRID_SPACING === 0 && length >= 480 && length <= 1200;
+  return fits(size?.width) && fits(size?.height);
+}
+
 /** Changes the arena; returns whether it is a new size. */
 export function resizeWorld({ width, height }) {
   if (WORLD.width === width && WORLD.height === height) return false;

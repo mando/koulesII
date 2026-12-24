@@ -215,7 +215,9 @@ h1 {
 }
 #game-container {
   position: relative;
-  width: 100%;
+  /* An online host's phone can make the arena tall; it gets no taller here than usual. */
+  width: calc(100% * min(1, var(--arena-aspect, 1.3333) * 0.75));
+  margin: 0 auto;
   aspect-ratio: var(--arena-aspect, 4 / 3);
   overflow: hidden;
   border-radius: 2px;
@@ -1128,6 +1130,10 @@ kbd:first-child {
     height: var(--space-height);
     visibility: hidden;
   }
+  #game-container {
+    width: 100%;
+  }
+
   .arena-frame {
     position: absolute;
     top: var(--arena-top);

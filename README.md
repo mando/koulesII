@@ -72,7 +72,7 @@ Choose **Play together**, then **Start an online game**. You start flying at onc
 - A friend who joins lands through a warning ring, even mid-sector, and brings five ships for everyone to share, up to five for each pilot. The current sector stays as it is; the next one sends a crowd for the new crew. Someone who joins after a game over flies in the next game.
 - Anyone can pause, resume, start the next sector, or fly again. While you are alone, looking away pauses the game, so you can send the link.
 - If a guest leaves, the others play on, and the guest can join again. If the host leaves, the game ends. A game also waits while the host's browser is in the background.
-- The host picks the starting sector and difficulty. Everyone flies in the original 960 × 720 arena, and transmissions are off.
+- The host picks the starting sector and difficulty. The arena takes the shape of the host's screen, as in a solo game, and everyone sees the same one. Transmissions are off.
 
 The players' browsers connect directly to each other over WebRTC, and the host's browser runs the game. The server only introduces them: it passes along each side's connection details, which include network addresses, and forgets them once delivered. No game data goes through it, and it keeps no record of rooms. Direct connections let everyone in a game see each other's IP address, and the menu says so before anyone starts or joins. Some networks do not allow direct connections. There is no relay to fall back on, so the game says when it could not connect.
 

@@ -274,9 +274,9 @@ export class KoulesGame {
    * and the arena keeps the original's shape.
    */
   shapeArena() {
-    // Online, everyone shares one arena, so it keeps the original's shape.
+    // Online, everyone shares one arena, so guests take the host's.
     const { clientWidth: width, clientHeight: height } = $("arena-space");
-    if (!resizeWorld(fitWorld(this.online ? {} : { width, height }))) return;
+    if (!resizeWorld(this.gameEngine.arena ?? fitWorld({ width, height }))) return;
     document.documentElement.style.setProperty("--arena-aspect", WORLD.width / WORLD.height);
     this.view.rebuildArena();
   }

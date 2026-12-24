@@ -38,8 +38,8 @@ const state = (page) => page.evaluate(() => window.koulesGame.gameEngine.gameSta
 const ships = (page) => page.evaluate(() => window.koulesGame.gameEngine.fleet.map((ship) => ship && { x: ship.x, y: ship.y, thrusting: ship.thrusting }));
 
 /** A host already flying, and a guest who drops in. */
-async function flyTogether(players, options) {
-  const host = await players.join();
+async function flyTogether(players, options, hostOptions) {
+  const host = await players.join("/", hostOptions);
   const { path } = await startOnline(host);
   await expect(host.locator("#ships")).toHaveText("5");
   // Room to fly in peace.
@@ -48,14 +48,14 @@ async function flyTogether(players, options) {
     engine.objects = engine.objects.filter((obj) => obj.type === "rocket");
     engine.sectorPlan = { ...engine.sectorPlan, reinforcements: [] };
     engine.createGameObject({ type: "ball_small", x: 60, y: 60 });
-    Object.assign(engine.fleet[0], { x: 300, y: 550 });
+    Object.assign(engine.fleet[0], { x: 200, y: 550 });
   });
   const guest = await players.join(path, options);
   await guest.locator("#join-room").click();
   await expect(guest.locator("#ui-overlay")).toBeVisible();
   await expect(host.locator("#notification")).toContainText("Pilot 2 (red) joined");
   await expect.poll(async () => (await ships(host))[1]?.x).toBeGreaterThan(0);
-  await host.evaluate(() => Object.assign(window.koulesGame.gameEngine.fleet[1], { x: 600, y: 550 }));
+  await host.evaluate(() => Object.assign(window.koulesGame.gameEngine.fleet[1], { x: 400, y: 550 }));
   return { host, guest };
 }
 
@@ -181,9 +181,30 @@ test("nothing is sent before a player starts or joins, and leaving closes the do
   await expect(page.locator("#together-status")).toContainText("Couldn’t reach");
 });
 
-test("a phone can join a game and flies the original arena", async ({ players }) => {
-  const { host, guest } = await flyTogether(players, { viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true });
-  expect(await guest.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--arena-aspect"))).toMatch(/^1\.333|^$/);
+const PHONE = { viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true };
+const arena = (page) => page.evaluate(() => {
+  const { width, height } = document.querySelector("canvas").getBoundingClientRect();
+  return { width, height, shape: Number(getComputedStyle(document.documentElement).getPropertyValue("--arena-aspect")) || 4 / 3 };
+});
+
+test("a phone hosts in an arena that fills its screen, and a computer sees the same one whole", async ({ players }) => {
+  const { host, guest } = await flyTogether(players, {}, PHONE);
+  const [tall, seen] = [await arena(host), await arena(guest)];
+  expect(tall.shape).toBeLessThan(0.9);
+  expect(tall.height).toBeGreaterThan(450);
+  expect(seen.shape).toBe(tall.shape);
+  expect(seen.width / seen.height).toBeCloseTo(tall.shape, 1);
+  // Everyone gets their own shape back afterward.
+  await guest.keyboard.press("Escape");
+  await guest.locator("#quit-game").click();
+  const usual = await arena(guest);
+  expect(usual.shape).toBeCloseTo(4 / 3, 2);
+  expect(Math.abs(usual.height - seen.height)).toBeLessThan(5);
+});
+
+test("a phone can join a computer's game, in the computer's arena", async ({ players }) => {
+  const { host, guest } = await flyTogether(players, PHONE);
+  expect((await arena(guest)).shape).toBeCloseTo(4 / 3, 2);
   const start = (await ships(host))[1].x;
   await guest.evaluate(() => {
     const finger = (type, x, y) => document.elementFromPoint(x, y).dispatchEvent(

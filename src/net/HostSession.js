@@ -1,4 +1,4 @@
-import { MAX_CREW } from "../game/GameEngine.js";
+import { MAX_CREW, WORLD } from "../game/GameEngine.js";
 import { addressSnapshot, packSnapshot, unpackInput } from "./snapshot.js";
 
 const SNAPSHOT_MS = 1000 / 30;
@@ -101,7 +101,7 @@ export class HostSession {
 
   announceSector({ peer, pilot }) {
     const { engine } = this;
-    peer.send({ type: "sector", epoch: this.epoch, level: engine.level, crew: engine.crewSize, you: pilot, difficulty: engine.gameDifficulty });
+    peer.send({ type: "sector", epoch: this.epoch, level: engine.level, crew: engine.crewSize, you: pilot, difficulty: engine.gameDifficulty, arena: { ...WORLD } });
   }
 
   dropGuest(guest) {

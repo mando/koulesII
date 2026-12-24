@@ -2,6 +2,7 @@ import { Replica } from "./Replica.js";
 import { packInput, unpackSnapshot } from "./snapshot.js";
 import { DIFFICULTIES, MAX_CREW } from "../game/GameEngine.js";
 import { FINAL_SECTOR } from "../game/progression.js";
+import { isArena } from "../game/world.js";
 
 const EVENTS = new Set(["shipLost", "levelComplete", "gameOver", "missionComplete"]);
 const OUTCOMES = new Set(["levelComplete", "gameOver", "missionComplete"]);
@@ -40,7 +41,7 @@ export class GuestSession {
       this.onRefused(message.reason);
     } else if (message.type === "sector") {
       if (!isWhole(message.level, 1, FINAL_SECTOR) || !isWhole(message.crew, 1, MAX_CREW) || !isWhole(message.you, 1, MAX_CREW - 1) ||
-        !Object.hasOwn(DIFFICULTIES, message.difficulty)) return;
+        !Object.hasOwn(DIFFICULTIES, message.difficulty) || !isArena(message.arena)) return;
       engine.begin(message);
       this.peer.patient = false;
       this.onSector();

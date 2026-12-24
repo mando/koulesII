@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { WORLD, GRID_SPACING, fitWorld, resizeWorld } from "../src/game/world.js";
+import { WORLD, GRID_SPACING, fitWorld, isArena, resizeWorld } from "../src/game/world.js";
 import { GameEngine } from "../src/game/GameEngine.js";
 import { FINAL_SECTOR } from "../src/game/progression.js";
 
@@ -41,5 +41,12 @@ test("every sector can be set up, with everything inside the walls, in every fit
     }
   } finally {
     resizeWorld(ORIGINAL);
+  }
+});
+
+test("an arena from another player must be a size a screen could give", () => {
+  for (const [width, height] of [[0, 0], ...SPACES]) assert.ok(isArena(fitWorld({ width, height })));
+  for (const size of [undefined, null, {}, { width: 960 }, { width: 961, height: 720 }, { width: 96000, height: 720 }, { width: "960", height: 720 }]) {
+    assert.ok(!isArena(size), JSON.stringify(size));
   }
 });

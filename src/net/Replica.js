@@ -40,6 +40,8 @@ export class Replica extends GameEngine {
     this.now = now;
     this.send = send;
     this.me = 1;
+    // The size of the host's arena.
+    this.arena = null;
     this.epoch = 0;
     this.history = [];
     this.offsets = new Map();
@@ -57,7 +59,8 @@ export class Replica extends GameEngine {
   }
 
   /** Starts a sector the host has started. */
-  begin({ epoch, level, crew, you, difficulty }) {
+  begin({ epoch, level, crew, you, difficulty, arena }) {
+    this.arena = arena;
     this.epoch = epoch;
     this.level = level;
     this.crewSize = crew;
