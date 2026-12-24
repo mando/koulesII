@@ -177,3 +177,39 @@ test("coming back from another app brings sound and music back at the first tap"
   await page.waitForTimeout(300);
   expect(await audio(() => window.koulesGame.audioManager.music.song)).toBe(null);
 });
+
+test("new audio that starts out interrupted is kept, and a call's interruption is not", async ({ page }) => {
+  await page.addInitScript(() => {
+    const Real = window.AudioContext;
+    window.made = 0;
+    window.interrupt = (ctx) => {
+      Object.defineProperty(ctx, "state", { value: "interrupted", configurable: true });
+      ctx.onstatechange?.();
+      delete ctx.state;
+    };
+    window.AudioContext = class extends Real {
+      constructor(...options) {
+        super(...options);
+        window.made++;
+        setTimeout(() => window.interrupt(this));
+      }
+    };
+  });
+  await openMenu(page);
+  await page.locator("#start-game").tap();
+  for (let i = 0; i < 3; i++) {
+    await finger(page, "pointerdown", 1, 200, 300);
+    await finger(page, "pointerup", 1, 200, 300);
+  }
+  const state = () => page.evaluate(() => window.koulesGame.audioManager.audioContext.state);
+  await expect.poll(state).toBe("running");
+  expect(await page.evaluate(() => window.made)).toBe(1);
+  await page.evaluate(() => {
+    const ctx = window.koulesGame.audioManager.audioContext;
+    ctx.onstatechange();
+    window.interrupt(ctx);
+  });
+  await page.locator("#pause-game").tap();
+  expect(await page.evaluate(() => window.made)).toBe(2);
+  await expect.poll(state).toBe("running");
+});

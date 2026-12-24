@@ -30,9 +30,12 @@ export class AudioManager {
     try {
       const ctx = context ?? new (window.AudioContext || window.webkitAudioContext)();
       this.audioContext = ctx;
-      // Calls and alarms interrupt Safari's audio without hiding the page.
+      // Calls and alarms interrupt Safari's audio without hiding the page. New
+      // audio can also pass through "interrupted" before it first plays.
+      let played = false;
       ctx.onstatechange = () => {
-        if (ctx.state === "interrupted") this.stale = true;
+        if (ctx.state === "running") played = true;
+        else if (ctx.state === "interrupted" && played) this.stale = true;
       };
       // A limiter keeps a crowd of explosions from clipping.
       this.limiter = ctx.createDynamicsCompressor();
@@ -128,7 +131,9 @@ export class AudioManager {
    * during a tap, so call this from one.
    */
   refresh() {
-    if (this.stale && !this.hidden && this.audioContext) {
+    // Audio opened when the browser doesn't count the touch as a tap would stay silent.
+    const allowed = globalThis.navigator?.userActivation?.isActive !== false;
+    if (this.stale && allowed && !this.hidden && this.audioContext) {
       this.music.stop();
       this.audioContext.onstatechange = null;
       this.audioContext.close().catch(() => {});
