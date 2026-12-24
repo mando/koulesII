@@ -43,6 +43,8 @@ Either way, strong drag quickly settles the ship when you release thrust, and th
 | --- | --- | --- | --- | --- |
 | ↑ | ← | ↓ | → | Space |
 
+On a phone or tablet, **drag anywhere** to fly. The stick appears under your thumb, and the ship faces the way you drag, at any angle, and thrusts until you let go. While steering, put a second finger anywhere or hold **Brake** to brake. **Pause** opens the menu, where **Restart sector** does the same as **R**. The steering setting is hidden there, since dragging works the same in both modes.
+
 - **Esc** pauses or resumes. Losing window focus also pauses the game and releases held keys.
 - **R** gives up and restarts the current sector. It costs one ship, so it is unavailable on your last one; upgrades reset.
 - **?** toggles mass and speed labels, including black-hole mass. Speed is shown in arena units per second.
@@ -92,6 +94,7 @@ Movement is tuned to Koules 1.4’s Medium settings, converted from its 25 Hz si
 - Rotation (rotate steering): **250° per second**. Direct steering changes heading instantly, as the original keyboard mode did.
 - Passive drag: retains **80% of velocity every 40 ms**; speed halves in about **0.124 seconds**.
 - Arena scale: the **960 × 720** logical arena is the original’s 640-wide field scaled **1.5×**. Object sizes scale with it (ship radius 21, small ball 12, heavy ball 24, black and magnetic holes 18, inspector 21, lunatic 7.5, and Applepolisher 48, from the original 14, 8, 16, 12, 14, 5, and 32), so Koules crowd each other and the walls are as close as in the original.
+- On touch screens, each sector starts with an arena shaped to fill the screen, with about the same area, or as little as 70% of it on small phones. Object sizes and speeds do not change. Turning the device mid-flight keeps the current arena until the next sector start or restart.
 - Base sustained thrust: approaches **180 arena units per second**, scaled from the original. There is no hard cap; collision bursts can travel faster.
 - Thrust response: matches the original’s thrust-then-drag-then-move ordering, including its first movement from rest. Fractional ticks preserve that response with smooth rendering and collision detection.
 - Impacts: strong mass-ratio repulsion based on the original `GUMM = 20`, including bumps between stationary overlapping objects. Bump strength is calibrated to the original coasting distance under drag. Routine mass transfer is disabled.
@@ -204,6 +207,7 @@ src/rendering/ThreeRenderer.js   Three.js scene, meshes, effects, and disposal
 src/rendering/ParticleField.js   Spark buffer for explosions, exhaust, and arrival clouds
 src/rendering/smoke.js           Browser smoke-page diagnostics
 src/input/InputManager.js       Keyboard controls and input cleanup
+src/input/TouchControls.js       Floating thumbstick and brake for touch screens
 src/audio/AudioManager.js       Mixer, effect rate limits, engine sound, and soundtrack switching
 src/audio/synth.js              Oscillator, pulse, FM, and noise voices
 src/audio/fx.js                 Reverb, echo, chorus, tape wow, drive, and bit-crush chains

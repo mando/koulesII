@@ -217,7 +217,7 @@ h1 {
 #game-container {
   position: relative;
   width: 100%;
-  aspect-ratio: 4 / 3;
+  aspect-ratio: var(--arena-aspect, 4 / 3);
   overflow: hidden;
   border-radius: 2px;
   isolation: isolate;
@@ -902,4 +902,408 @@ kbd:first-child {
 }
 @media (max-width: 650px) {
   .pressure-status { font-size: 6px; max-width: 65%; }
+}
+
+/* Phones and tablets: the arena, flight readouts, and touch controls fill the screen. */
+.touch-only {
+  display: none;
+}
+.touch-stick {
+  position: fixed;
+  top: -44px;
+  left: -44px;
+  z-index: 6;
+  width: 88px;
+  height: 88px;
+  border: 1px solid #8ad4e280;
+  border-radius: 50%;
+  background: #8ad4e214;
+  pointer-events: none;
+}
+.touch-stick i {
+  position: absolute;
+  inset: 24px;
+  border-radius: 50%;
+  background: #a0dce4b0;
+}
+@media (pointer: coarse) {
+  :root {
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-right: env(safe-area-inset-right, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --safe-left: env(safe-area-inset-left, 0px);
+    --bar: 60px;
+    /* Room under the arena for the reinforcement countdown and the brake. */
+    --thumb-room: 122px;
+    --arena-top: calc(var(--safe-top) + var(--bar));
+    /* The most the arena can fill; main.js picks its shape from #arena-space. */
+    --space-width: calc(100vw - var(--safe-left) - var(--safe-right) - 14px);
+    --space-height: calc(100dvh - var(--arena-top) - var(--safe-bottom) - var(--thumb-room));
+    --aspect: var(--arena-aspect, 1.3333);
+    --arena-width: min(var(--space-width), var(--space-height) * var(--aspect));
+  }
+  .touch-only {
+    display: block;
+  }
+  .keyboard-only,
+  .arena-heading,
+  .flight-footer,
+  .credits,
+  .edition,
+  .coordinate-right,
+  .story-footer > span,
+  .panel-note {
+    display: none;
+  }
+  html,
+  body {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+  body {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+  button,
+  select,
+  input,
+  label {
+    touch-action: manipulation;
+  }
+  body[data-state="running"],
+  body[data-state="running"] * {
+    touch-action: none;
+  }
+  .shell {
+    position: fixed;
+    inset: 0;
+    width: auto;
+    min-width: 0;
+    padding: 0;
+  }
+  .masthead {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 5;
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    height: var(--arena-top);
+    padding: var(--safe-top) calc(var(--safe-right) + 10px) 0 calc(var(--safe-left) + 10px);
+    border: 0;
+    background: #060b14;
+  }
+  body[data-state="running"] .masthead,
+  body[data-state="interlude"] .masthead {
+    display: none;
+  }
+  .soundtrack-picker > span {
+    display: none;
+  }
+  /* Browsers zoom in on fields with text under 16px. */
+  .soundtrack-picker select,
+  .sector-stepper input {
+    font-size: 16px;
+  }
+  .soundtrack-picker select,
+  .quiet-button {
+    min-height: 44px;
+  }
+  .quiet-button,
+  .story-footer .quiet-button {
+    font-size: 12px;
+  }
+  #arena-space {
+    position: absolute;
+    width: var(--space-width);
+    height: var(--space-height);
+    visibility: hidden;
+  }
+  .arena-frame {
+    position: absolute;
+    top: var(--arena-top);
+    left: var(--safe-left);
+    right: var(--safe-right);
+    /* The padding and border go outside the arena itself. */
+    width: calc(var(--arena-width) + 6px);
+    margin: 0 auto;
+    padding: 2px;
+  }
+  .hud {
+    position: fixed;
+    top: var(--safe-top);
+    left: calc(var(--safe-left) + 14px);
+    right: calc(var(--safe-right) + 66px);
+    align-items: center;
+    height: var(--bar);
+    gap: 16px;
+  }
+  .hud .eyebrow {
+    font-size: 9px;
+    letter-spacing: 0.5px;
+    white-space: nowrap;
+  }
+  .hud strong {
+    font-size: 19px;
+    margin-top: 3px;
+  }
+  .pressure-status {
+    position: fixed;
+    top: calc(var(--arena-top) + var(--arena-width) / var(--aspect) + 12px);
+    bottom: auto;
+    left: 14px;
+    right: 14px;
+    max-width: none;
+    font-size: 10px;
+    text-align: center;
+  }
+  .notification {
+    bottom: 12px;
+    font-size: 12px;
+  }
+  #pause-game,
+  #touch-brake {
+    position: fixed;
+    z-index: 4;
+    border: 1px solid #334554;
+    background: #0f1f2cb0;
+    color: #a4b9c9;
+  }
+  #pause-game {
+    top: calc(var(--safe-top) + 8px);
+    right: calc(var(--safe-right) + 10px);
+    width: 44px;
+    height: 44px;
+    border-radius: 6px;
+  }
+  #pause-game span {
+    display: block;
+    width: 12px;
+    height: 14px;
+    margin: auto;
+    border: solid #c1d0dd;
+    border-width: 0 4px;
+  }
+  #touch-brake {
+    right: calc(var(--safe-right) + 18px);
+    bottom: calc(var(--safe-bottom) + 18px);
+    width: 76px;
+    height: 76px;
+    padding: 0;
+    border-radius: 50%;
+    font-size: 12px;
+  }
+  #touch-brake.held {
+    background: #a0dce4;
+    color: #0b212b;
+  }
+  #touch-hint {
+    position: fixed;
+    left: calc(var(--safe-left) + 18px);
+    bottom: calc(var(--safe-bottom) + 48px);
+    color: #6d879d;
+    font-size: 12px;
+    pointer-events: none;
+  }
+  /* Flight controls belong to flight. */
+  body:not([data-state="running"]) :is(#pause-game, #touch-brake, #touch-hint, .pressure-status) {
+    display: none;
+  }
+  .menu {
+    position: fixed;
+    inset: var(--arena-top) 0 0;
+    padding: 0 calc(var(--safe-right) + 12px) calc(var(--safe-bottom) + 12px) calc(var(--safe-left) + 12px);
+    background: #060b14d0;
+    overscroll-behavior: contain;
+  }
+  .panel {
+    width: min(430px, 100%);
+    max-height: none;
+    padding: 20px;
+  }
+  .controls-panel {
+    width: min(560px, 100%);
+  }
+  .panel > .eyebrow,
+  .setting-label,
+  .sector-stepper label {
+    font-size: 10px;
+  }
+  .panel p,
+  .panel .manual-notes {
+    font-size: 13px;
+    line-height: 1.6;
+  }
+  .panel .start-bonus {
+    font-size: 12px;
+  }
+  .mission-rules,
+  .segmented span {
+    font-size: 12px;
+  }
+  .segmented span {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 4px 2px;
+    line-height: 1.25;
+    white-space: normal;
+  }
+  .primary-button,
+  .secondary-button {
+    min-height: 46px;
+    font-size: 14px;
+  }
+  .secondary-button:disabled {
+    opacity: 0.45;
+  }
+  .step-button {
+    width: 44px;
+  }
+  .sector-stepper label {
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+  }
+  .launch-row .primary-button {
+    padding: 8px 12px;
+  }
+  #restart-sector {
+    margin-bottom: 14px;
+  }
+  .shell:has(.touch-stick:not(.hidden)) #touch-hint {
+    visibility: hidden;
+  }
+  .story-replay {
+    margin-top: 8px;
+    padding: 12px;
+    font-size: 12px;
+  }
+  .story-preference {
+    min-height: 40px;
+    margin-top: 0;
+    font-size: 12px;
+  }
+  .story-preference input {
+    width: 20px;
+    height: 20px;
+  }
+  .story-screen {
+    position: fixed;
+    inset: 0;
+    background: #060b14f2;
+  }
+  .story-heading {
+    padding: calc(var(--safe-top) + 24px) 18px 18px;
+  }
+  .story-heading .eyebrow {
+    font-size: 10px;
+  }
+  .story-footer {
+    flex-direction: row;
+    justify-content: center;
+    padding: 16px 12px calc(var(--safe-bottom) + 16px);
+  }
+}
+@media (pointer: coarse) and (max-width: 500px) {
+  .brand {
+    display: none;
+  }
+  .audio-toggles {
+    flex: 1;
+  }
+  .soundtrack-picker,
+  .soundtrack-picker select {
+    flex: 1;
+    min-width: 0;
+  }
+  .mission-rules {
+    flex-wrap: wrap;
+    gap: 4px 14px;
+  }
+  .story-footer > div {
+    width: 100%;
+  }
+  .story-footer .quiet-button {
+    flex: 1;
+    padding: 8px 4px;
+    white-space: normal;
+  }
+}
+/* Wide screens, such as a phone on its side: readouts and controls go beside the arena. */
+@media (pointer: coarse) and (min-aspect-ratio: 8/5) {
+  :root {
+    --bar: 52px;
+    /* The arena stays centered, with the same margin on both sides for the readouts and brake. */
+    --space-width: calc(100vw - 2 * max(var(--safe-left), var(--safe-right)) - 204px);
+    --space-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 14px);
+  }
+  .arena-frame {
+    top: calc(var(--safe-top) + 4px);
+    left: 0;
+    right: 0;
+  }
+  .hud {
+    top: calc(var(--safe-top) + 12px);
+    right: auto;
+    flex-direction: column;
+    align-items: flex-start;
+    height: auto;
+    gap: 9px;
+  }
+  .hud strong {
+    font-size: 17px;
+    margin-top: 1px;
+  }
+  .pressure-status {
+    position: absolute;
+    top: auto;
+    bottom: 8px;
+    font-size: 9px;
+  }
+  .notification {
+    bottom: 30px;
+  }
+  #touch-hint {
+    bottom: calc(var(--safe-bottom) + 14px);
+    width: 80px;
+  }
+  #main-menu .panel {
+    width: min(720px, 100%);
+    padding: 14px 20px;
+    columns: 2;
+    column-gap: 28px;
+  }
+  #main-menu .mission-rules {
+    break-after: column;
+  }
+  #main-menu .flight-settings {
+    margin: 0 0 10px;
+  }
+  .story-heading {
+    padding: calc(var(--safe-top) + 12px) 18px 10px;
+  }
+  .story-heading h2 {
+    margin-top: 4px;
+    font-size: 24px;
+  }
+  .story-viewport {
+    inset: 70px 0 66px;
+  }
+  .story-crawl {
+    font-size: 22px;
+  }
+  .story-readable:not(.sr-only) {
+    inset: 80px 12% 74px;
+  }
+  .story-footer {
+    padding: 8px 12px calc(var(--safe-bottom) + 10px);
+  }
 }

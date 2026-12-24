@@ -1,8 +1,8 @@
 import * as THREE from "three";
+import { GRID_SPACING } from "../game/world.js";
 
 const MAX_WELLS = 24;
 const MAX_RIPPLES = 12;
-const GRID_SPACING = 48;
 // Lines are cut into short segments so they can curve.
 const GRID_STEP = 8;
 const RIPPLE_SECONDS = 1.6;

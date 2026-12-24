@@ -1,7 +1,9 @@
 import { getStartBonus } from "./game/progression.js";
 import { GameEngine } from "./game/GameEngine.js";
+import { WORLD, fitWorld, resizeWorld } from "./game/world.js";
 import { ThreeRenderer } from "./rendering/ThreeRenderer.js";
 import { InputManager } from "./input/InputManager.js";
+import { TouchControls } from "./input/TouchControls.js";
 import { AudioManager } from "./audio/AudioManager.js";
 import { MenuSystem } from "./ui/MenuSystem.js";
 import { StorySystem } from "./ui/StorySystem.js";
@@ -44,6 +46,12 @@ export class KoulesGame {
       this.settings = readSettings(this.storage);
       this.audioManager = new AudioManager(undefined, { soundtrack: this.settings.soundtrack });
       this.gameEngine = new GameEngine(this.inputManager, this.audioManager);
+      this.touchControls = new TouchControls({
+        inputManager: this.inputManager,
+        stick: $("touch-stick"),
+        brakeButton: $("touch-brake"),
+        isFlying: () => this.gameEngine.gameState === "running",
+      });
       this.menuSystem = new MenuSystem(this);
       this.story = new StorySystem(this);
       this.progress = readProgress(this.storage);
@@ -61,6 +69,7 @@ export class KoulesGame {
       console.error("KoulesII could not start:", error);
       this.story?.destroy();
       this.view?.dispose();
+      this.touchControls?.destroy();
       this.inputManager?.destroy();
       this.audioManager?.destroy();
       this.events.abort();
@@ -87,6 +96,11 @@ export class KoulesGame {
     listen($("difficulty"), "change", (event) => this.gameEngine.setDifficulty(event.target.value));
     listen($("play-again"), "click", () => this.startGame(1));
     listen($("resume-game"), "click", () => this.resumeGame());
+    listen($("pause-game"), "click", () => this.pauseGame());
+    listen($("restart-sector"), "click", () => {
+      this.resumeGame();
+      this.restartSector();
+    });
     listen($("show-controls"), "click", () => this.menuSystem.show("controls-menu"));
     listen($("replay-opening"), "click", () => this.showOpening());
     listen($("back-to-menu"), "click", () => this.menuSystem.show("main-menu"));
@@ -137,7 +151,10 @@ export class KoulesGame {
     this.gameEngine.on("scoreUpdate", (data) => this.updateScore(data));
     this.gameEngine.on("pressureUpdate", (data) => this.updatePressure(data));
     this.gameEngine.on("effect", (data) => this.view.createExplosion(data));
-    this.gameEngine.on("clear", () => this.view.clear());
+    this.gameEngine.on("clear", () => {
+      this.view.clear();
+      this.shapeArena();
+    });
     this.gameEngine.on("shipLost", ({ ships }) => this.notify(`Ship lost · ${
       ships === 0 ? "no ships left" : ships === 1 ? "last ship incoming" : `${ships} ships left`}`));
     this.gameEngine.on("gameOver", (data) => {
@@ -197,9 +214,13 @@ export class KoulesGame {
     } else if (event.key === "?") {
       this.displayStats = !this.displayStats;
     } else if (event.key.toLowerCase() === "r" && this.gameEngine.gameState === "running") {
-      const restarted = this.gameEngine.abandonSector();
-      this.notify(restarted ? "Sector restarted · −1 ship" : "Last ship · no restarts");
+      this.restartSector();
     }
+  }
+
+  restartSector() {
+    const restarted = this.gameEngine.abandonSector();
+    this.notify(restarted ? "Sector restarted · −1 ship" : "Last ship · no restarts");
   }
 
   /** Starts a new game at the sector the last one ended in, without repeating its briefing. */
@@ -207,6 +228,17 @@ export class KoulesGame {
     if (this.gameEngine.gameState !== "gameOver") return;
     this.gameEngine.startGame({ difficulty: checkedChoice("difficulty"), sector: this.gameEngine.level });
     this.enterFlight();
+  }
+
+  /** Fits the arena to a touch screen at the start of each sector, so turning
+   * the device mid-flight never moves the walls. Elsewhere the space is hidden,
+   * and the arena keeps the original's shape.
+   */
+  shapeArena() {
+    const { clientWidth: width, clientHeight: height } = $("arena-space");
+    if (!resizeWorld(fitWorld({ width, height }))) return;
+    document.documentElement.style.setProperty("--arena-aspect", WORLD.width / WORLD.height);
+    this.view.rebuildArena();
   }
 
   setControlMode(mode) {
@@ -386,6 +418,9 @@ export class KoulesGame {
   updateStatus() {
     const states = { menu: "AWAITING PILOT", running: "FLIGHT IN PROGRESS", paused: "FLIGHT PAUSED", interlude: "INCOMING TRANSMISSION", gameOver: "GAME OVER", levelComplete: "SECTOR CLEARED", missionComplete: "MISSION COMPLETE" };
     $("game-status").textContent = states[this.gameEngine.gameState];
+    // The touch layout shows its flight controls only while flying.
+    document.body.dataset.state = this.gameEngine.gameState;
+    if (this.gameEngine.gameState !== "running") this.touchControls.reset();
   }
 
   notify(message) {
@@ -403,6 +438,7 @@ export class KoulesGame {
     this.events.abort();
     clearTimeout(this.notificationTimer);
     this.story?.destroy();
+    this.touchControls?.destroy();
     this.inputManager?.destroy();
     this.audioManager?.destroy();
     this.view?.dispose();

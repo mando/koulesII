@@ -1,6 +1,6 @@
 /**
- * InputManager.js - Keyboard input for the pilot: arrow keys steer and Space
- * brakes, as in the original Koules.
+ * InputManager.js - Input for the pilot: arrow keys steer and Space brakes, as
+ * in the original Koules. Touch controls add a heading of their own.
  */
 
 const CONTROL_KEYS = {
@@ -11,11 +11,13 @@ const CONTROL_KEYS = {
   brake: " ",
 };
 
-const idle = () => ({ up: false, down: false, left: false, right: false, brake: false });
+const idle = () => ({ up: false, down: false, left: false, right: false, brake: false, heading: null });
+const untouched = () => ({ heading: null, brake: false });
 
 export class InputManager {
   constructor() {
     this.keys = {};
+    this.touch = untouched();
     this.controls = idle();
     this.reversePresses = 0;
     this.events = new AbortController();
@@ -45,6 +47,15 @@ export class InputManager {
   updateControls() {
     if (this.disabled) return;
     for (const [control, key] of Object.entries(CONTROL_KEYS)) this.controls[control] = Boolean(this.keys[key]);
+    this.controls.brake ||= this.touch.brake;
+    this.controls.heading = this.touch.heading;
+  }
+
+  /** What the fingers ask for: a heading to thrust along, or null, and the brake. */
+  setTouch({ heading, brake }) {
+    if (this.disabled) return;
+    this.touch = { heading, brake };
+    this.updateControls();
   }
 
   consumeReversePresses() {
@@ -60,6 +71,7 @@ export class InputManager {
   // Forget held keys, for game state changes.
   resetKeys() {
     this.keys = {};
+    this.touch = untouched();
     this.reversePresses = 0;
     this.controls = idle();
   }

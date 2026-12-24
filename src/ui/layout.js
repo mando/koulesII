@@ -13,6 +13,7 @@ export const layout = `
       <div><span class="eyebrow">DEEP SPACE / SURVIVAL SIMULATION</span><h1>A delicate balance.</h1></div>
       <div class="status"><span class="status-light"></span><span id="game-status">AWAITING PILOT</span></div>
     </section>
+    <div id="arena-space" class="touch-only" aria-hidden="true"></div>
     <div class="arena-frame">
       <div id="game-container">
         <div id="loading" class="loading">Preparing the arena…</div>
@@ -29,8 +30,9 @@ export const layout = `
             <p>Bounce the balls out of your sector.<br>Keep your ship away from the edges.</p>
             <div class="mission-rules"><span><i class="ball-dot"></i> Clear the arena</span><span><i class="danger-dot"></i> Walls are deadly</span></div>
             <button id="resume-game" class="primary-button hidden">Resume flight <span>↗</span></button>
+            <button id="restart-sector" class="secondary-button touch-only hidden">Restart sector · costs 1 ship</button>
             <div class="flight-settings">
-              <fieldset class="setting-group">
+              <fieldset class="setting-group keyboard-only">
                 <legend class="setting-label">STEERING</legend>
                 <div id="control-mode" class="segmented"><label><input type="radio" name="control-mode" value="direct" checked><span>Direct — point</span></label><label><input type="radio" name="control-mode" value="rotate"><span>Rotate — turn</span></label></div>
               </fieldset>
@@ -58,11 +60,12 @@ export const layout = `
           <div class="panel controls-panel">
             <span class="eyebrow accent">FLIGHT MANUAL / 01</span>
             <h2 id="controls-title">Stay in control.</h2>
-            <p><strong>Direct steering</strong> (default): your ship turns to face the way you press and thrusts while you hold. Press two keys for a diagonal. <strong>Rotate steering</strong>: up thrusts forward, left/right rotate, and down flips 180° once per press. Release thrust to settle quickly; brake for extra control.</p>
-            <table><caption class="sr-only">Keyboard controls</caption><thead><tr><th>Up</th><th>Left</th><th>Down</th><th>Right</th><th>Brake</th></tr></thead><tbody>
+            <p class="touch-only"><strong>Drag anywhere</strong> to fly. Your ship turns to face the way you drag and thrusts until you let go. While you steer, hold <strong>Brake</strong> or put a second finger anywhere to slow down.</p>
+            <p class="keyboard-only"><strong>Direct steering</strong> (default): your ship turns to face the way you press and thrusts while you hold. Press two keys for a diagonal. <strong>Rotate steering</strong>: up thrusts forward, left/right rotate, and down flips 180° once per press. Release thrust to settle quickly; brake for extra control.</p>
+            <table class="keyboard-only"><caption class="sr-only">Keyboard controls</caption><thead><tr><th>Up</th><th>Left</th><th>Down</th><th>Right</th><th>Brake</th></tr></thead><tbody>
               <tr><td>↑</td><td>←</td><td>↓</td><td>→</td><td>Space</td></tr>
             </tbody></table>
-            <p class="manual-notes"><kbd>Esc</kbd> Pause / resume &nbsp; <kbd>R</kbd> Restart sector* &nbsp; <kbd>?</kbd> Debug stats<br><small>*Costs one ship.</small></p>
+            <p class="manual-notes keyboard-only"><kbd>Esc</kbd> Pause / resume &nbsp; <kbd>R</kbd> Restart sector* &nbsp; <kbd>?</kbd> Debug stats<br><small>*Costs one ship.</small></p>
             <p class="manual-notes">Balls: 5 / 10 points at a wall, 10 / 20 in a hole, 1 per bump. Bumps stop paying after 150 points a sector. A cleared sector pays 100 + 20 per ship left, then returns two ships, up to five. Each ship is shielded until it thrusts. Lose them all and the game is over. Starting at a later sector pays a bonus once you clear it. Black holes pull ships and balls that come close and absorb them on contact.</p>
             <p class="manual-notes">New threats arrive with a transmission: holes (sector 7), heavy balls (14), magnetic holes (21), spit (32), thieves (42), inspectors (71), lunatics (82), and the Applepolisher (100). Reinforcements appear in warning rings after the countdown.</p>
             <button id="back-to-menu" class="secondary-button">← Back to mission</button>
@@ -86,10 +89,14 @@ export const layout = `
           <div id="story-readable" class="story-readable sr-only"></div>
           <footer class="story-footer"><span id="story-hint"></span><div><button id="story-read" class="quiet-button" aria-pressed="false">Read without motion</button><button id="story-skip" class="quiet-button">Skip transmission →</button></div></footer>
         </section>
+        <button id="pause-game" class="touch-only" aria-label="Pause"><span aria-hidden="true"></span></button>
         <div id="notification" class="notification hidden" role="status" aria-live="polite"></div>
         <div id="pressure-status" class="arena-coordinate coordinate-left pressure-status" aria-live="polite">NO REINFORCEMENTS</div><div class="arena-coordinate coordinate-right" aria-hidden="true">BOUNDARY / LETHAL</div>
       </div>
     </div>
+    <div id="touch-hint" class="touch-only" aria-hidden="true">Drag anywhere to fly</div>
+    <button id="touch-brake" class="touch-only" tabindex="-1">Brake</button>
+    <div id="touch-stick" class="touch-stick hidden" aria-hidden="true"><i></i></div>
     <footer class="flight-footer"><div id="controls-info"></div><div><kbd>Esc</kbd> Pause <kbd>?</kbd> Stats</div></footer>
     <div class="credits"><span>INSPIRED BY JAN HUBIČKA’S KOULES, 1995</span><span>CLASSIC MOMENTUM. MODERN ORBIT.</span></div>
   </main>`;

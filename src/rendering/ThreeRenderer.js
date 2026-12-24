@@ -59,8 +59,7 @@ export class ThreeRenderer {
     this.scene = new THREE.Scene();
     this.arena = new THREE.Group();
     this.scene.add(this.arena);
-    this.camera = new THREE.OrthographicCamera(-WORLD.width / 2, WORLD.width / 2, WORLD.height / 2, -WORLD.height / 2, 0.1, 2000);
-    this.camera.position.set(WORLD.width / 2, WORLD.height / 2, 1000);
+    this.camera = new THREE.OrthographicCamera();
     this.views = new Map();
     this.spawnViews = new Map();
     this.particles = new ParticleField(SPARK_CAPACITY, WORLD);
@@ -83,20 +82,34 @@ export class ThreeRenderer {
     rim.position.set(800, 100, 200);
     this.scene.add(rim);
     this.createArena();
-    this.resizeObserver = new ResizeObserver(() => this.resize(container));
+    this.container = container;
+    this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(container);
-    this.resize(container);
+    this.resize();
   }
 
-  resize(container) {
-    const width = Math.max(1, container.clientWidth);
-    const height = Math.max(1, container.clientHeight);
+  resize() {
+    const width = Math.max(1, this.container.clientWidth);
+    const height = Math.max(1, this.container.clientHeight);
     this.renderer.setSize(width, height, false);
     this.background.setSize(width, height, this.renderer.getPixelRatio());
     this.particles.setScale(SPARK_SIZE, Math.min(width / WORLD.width, height / WORLD.height));
   }
 
+  /** Redraws the scenery for a new arena size. */
+  rebuildArena() {
+    disposeObject(this.background.stars);
+    [...this.arena.children].forEach(disposeObject);
+    this.createArena();
+    this.resize();
+  }
+
   createArena() {
+    Object.assign(this.camera, {
+      left: -WORLD.width / 2, right: WORLD.width / 2, top: WORLD.height / 2, bottom: -WORLD.height / 2, near: 0.1, far: 2000,
+    });
+    this.camera.position.set(WORLD.width / 2, WORLD.height / 2, 1000);
+    this.camera.updateProjectionMatrix();
     this.background = new Background(WORLD);
     this.arena.add(this.background.grid);
     this.scene.add(this.background.stars);

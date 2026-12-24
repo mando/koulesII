@@ -13,9 +13,9 @@ export default defineConfig({
     testIgnore: /safari\.spec\.js/,
     use: { browserName: "chromium", launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } },
   }, {
-    // Safari's engine handles audio differently, so the audio checks run there too.
+    // Safari's engine handles audio differently, and phones run it, so those checks run there too.
     name: "webkit",
-    testMatch: /(safari|audio)\.spec\.js/,
+    testMatch: /(safari|audio|mobile)\.spec\.js/,
     use: { browserName: "webkit" },
   }],
   webServer: [{

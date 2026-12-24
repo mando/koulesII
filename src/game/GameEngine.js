@@ -251,12 +251,13 @@ export class GameEngine {
 
   placeFinaleShip() {
     // The Applepolisher sits in the middle; the ship starts a third of the
-    // arena's height away, facing along the circle around it.
+    // arena's shorter side away, facing along the circle around it.
     this.createGameObject({ type: "apple", x: WORLD.width / 2, y: WORLD.height / 2 });
     const angle = this.random() * Math.PI * 2;
+    const distance = Math.min(WORLD.width, WORLD.height) / 3;
     const position = {
-      x: WORLD.width / 2 + Math.sin(angle) * WORLD.height / 3,
-      y: WORLD.height / 2 - Math.cos(angle) * WORLD.height / 3,
+      x: WORLD.width / 2 + Math.sin(angle) * distance,
+      y: WORLD.height / 2 - Math.cos(angle) * distance,
     };
     this.createShip(position, angle + Math.PI / 2, START_SHIELD_SECONDS);
   }
@@ -496,7 +497,11 @@ export class GameEngine {
       ?? (controls.down && !ship.reverseHeld ? 1 : 0);
     ship.reverseHeld = Boolean(controls.down);
     let forward;
-    if (this.controlMode === "rotate") {
+    if (controls.heading != null) {
+      // A thumbstick points anywhere, not just at the keyboard's eight headings.
+      forward = 1;
+      ship.rotation = controls.heading;
+    } else if (this.controlMode === "rotate") {
       ship.rotation += ((controls.right ? 1 : 0) - (controls.left ? 1 : 0)) * TURN_SPEED * seconds;
       // Reverse once per press, then keep thrusting along the new heading.
       ship.rotation += reversePresses * Math.PI;

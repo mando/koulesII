@@ -8,7 +8,11 @@ export class MenuSystem {
   show(id) {
     document.querySelectorAll(".menu").forEach((menu) => menu.classList.add("hidden"));
     document.getElementById(id).classList.remove("hidden");
-    document.getElementById("resume-game").classList.toggle("hidden", this.game.gameEngine.gameState !== "paused");
+    document.getElementById(id).scrollTop = 0;
+    for (const button of ["resume-game", "restart-sector"]) {
+      document.getElementById(button).classList.toggle("hidden", this.game.gameEngine.gameState !== "paused");
+    }
+    document.getElementById("restart-sector").disabled = this.game.gameEngine.ships <= 1;
     document.getElementById("ui-overlay").classList.add("hidden");
     this.currentMenu = id;
     // Focus the first control the player can see.
