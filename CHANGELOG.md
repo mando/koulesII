@@ -17,6 +17,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - A new difficulty now applies to the next game instead of the next sector, so every score belongs to one difficulty.
 - A simpler launch screen: the sector picker, **Launch mission**, **Settings**, and **How to play**. Steering, difficulty, and transmissions moved to **Settings**, and the browser now remembers them. Pausing now shows **Resume flight** and **Main menu** in place of the launch controls.
 
+### Fixed
+- Sound and music come back at the first tap after switching to another app on a phone.
+
 ## [2026-12-22]
 
 ### Added

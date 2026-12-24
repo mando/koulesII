@@ -128,3 +128,52 @@ test("turning the phone keeps the arena until the next sector start", async ({ p
   expect(sideways.world).toBeGreaterThan(1.5);
   expect(sideways.shown).toBeCloseTo(sideways.world, 1);
 });
+
+test("coming back from another app brings sound and music back at the first tap", async ({ page }) => {
+  await page.goto("/");
+  await page.locator("#story-skip").tap();
+  const audio = (run) => page.evaluate(run);
+  const look = (hidden) => page.evaluate((hidden) => {
+    Object.defineProperty(document, "hidden", { value: hidden, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, hidden);
+  const heard = () => audio(async () => {
+    const { audioContext: ctx, master } = window.koulesGame.audioManager;
+    const analyser = ctx.createAnalyser();
+    master.connect(analyser);
+    const samples = new Float32Array(analyser.fftSize);
+    let peak = 0;
+    for (let i = 0; i < 20; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      analyser.getFloatTimeDomainData(samples);
+      peak = Math.max(peak, ...samples.map(Math.abs));
+    }
+    return peak;
+  });
+  await expect.poll(heard).toBeGreaterThan(0.01);
+
+  await look(true);
+  await look(false);
+  // The old audio says it is running, but the phone no longer plays it.
+  await audio(() => {
+    const manager = window.koulesGame.audioManager;
+    window.stuck = manager.audioContext;
+    manager.master.disconnect();
+  });
+  await page.locator("#show-settings").tap();
+  expect(await audio(() => window.koulesGame.audioManager.audioContext !== window.stuck)).toBe(true);
+  await expect.poll(() => audio(() => window.stuck.state)).toBe("closed");
+  await expect.poll(heard).toBeGreaterThan(0.01);
+  expect(await audio(() => window.koulesGame.audioManager.playSound("bump", { x: 400, strength: 1, other: "ball_small" }))).toBe(true);
+
+  // Later taps leave working audio alone, and music that was off stays off.
+  await audio(() => { window.fresh = window.koulesGame.audioManager.audioContext; });
+  await page.locator("#toggle-music").tap();
+  expect(await audio(() => window.koulesGame.audioManager.audioContext === window.fresh)).toBe(true);
+  await look(true);
+  await look(false);
+  await page.locator("#settings-menu .back-to-menu").tap();
+  expect(await audio(() => window.koulesGame.audioManager.audioContext !== window.fresh)).toBe(true);
+  await page.waitForTimeout(300);
+  expect(await audio(() => window.koulesGame.audioManager.music.song)).toBe(null);
+});

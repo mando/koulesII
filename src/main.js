@@ -155,8 +155,9 @@ export class KoulesGame {
     }
     // Browsers start audio only after the player interacts with the page.
     // Touch browsers count a tap only once the finger lifts.
-    for (const type of ["pointerdown", "pointerup", "click", "keydown"]) {
-      listen(document, type, () => this.audioManager.resume(), { capture: true });
+    listen(document, "pointerdown", () => this.audioManager.resume(), { capture: true });
+    for (const type of ["pointerup", "touchend", "click", "keydown"]) {
+      listen(document, type, () => this.audioManager.refresh(), { capture: true });
     }
     listen(document, "click", (event) => {
       if (event.target.closest?.("button")) this.audioManager.playSound("ui");

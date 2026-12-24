@@ -15,14 +15,25 @@ export class AudioManager {
     this.soundEnabled = true;
     this.musicEnabled = true;
     this.hidden = false;
+    this.style = soundtrack(id);
+    this.open(context);
+  }
+
+  /** Builds the whole mixer on an audio context, a new one unless given. */
+  open(context) {
+    // Set when the system may have cut the audio off; see refresh().
+    this.stale = false;
     this.lastPlayed = new Map();
     this.voices = new Map();
     this.engine = null;
-    this.style = soundtrack(id);
     this.chains = null;
     try {
       const ctx = context ?? new (window.AudioContext || window.webkitAudioContext)();
       this.audioContext = ctx;
+      // Calls and alarms interrupt Safari's audio without hiding the page.
+      ctx.onstatechange = () => {
+        if (ctx.state === "interrupted") this.stale = true;
+      };
       // A limiter keeps a crowd of explosions from clipping.
       this.limiter = ctx.createDynamicsCompressor();
       this.limiter.threshold.value = -10;
@@ -111,8 +122,25 @@ export class AudioManager {
     if (state && state !== "running" && state !== "closed" && !this.hidden) this.audioContext.resume().catch(() => {});
   }
 
+  /**
+   * After a trip to another app, a phone's audio can stay silent for good while
+   * claiming to run. Only a new context surely plays, and it has to be opened
+   * during a tap, so call this from one.
+   */
+  refresh() {
+    if (this.stale && !this.hidden && this.audioContext) {
+      this.music.stop();
+      this.audioContext.onstatechange = null;
+      this.audioContext.close().catch(() => {});
+      this.open();
+      this.music?.setEnabled(this.musicEnabled);
+    }
+    this.resume();
+  }
+
   setHidden(hidden) {
     this.hidden = hidden;
+    if (hidden && globalThis.matchMedia?.("(pointer: coarse)").matches) this.stale = true;
     if (!this.audioContext) return;
     if (hidden) this.audioContext.suspend().catch(() => {});
     else this.audioContext.resume().catch(() => {});
