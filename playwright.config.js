@@ -15,7 +15,7 @@ export default defineConfig({
   }, {
     // Safari's engine handles audio differently, and phones run it, so those checks run there too.
     name: "webkit",
-    testMatch: /(safari|audio|mobile)\.spec\.js/,
+    testMatch: /(safari|audio|mobile|scores)\.spec\.js/,
     use: { browserName: "webkit" },
   }],
   webServer: [{

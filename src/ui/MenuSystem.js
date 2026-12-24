@@ -15,9 +15,10 @@ export class MenuSystem {
     document.getElementById("restart-sector").disabled = this.game.gameEngine.ships <= 1;
     document.getElementById("ui-overlay").classList.add("hidden");
     this.currentMenu = id;
-    // Focus the first control the player can see.
-    const controls = document.getElementById(id).querySelectorAll("button, select, input");
-    [...controls].find((control) => control.offsetParent !== null)?.focus({ preventScroll: true });
+    // Focus the panel's main control, or the first one the player can see.
+    const menu = document.getElementById(id);
+    const controls = [...menu.querySelectorAll("[data-autofocus]"), ...menu.querySelectorAll("button, select, input")];
+    controls.find((control) => control.offsetParent !== null)?.focus({ preventScroll: true });
   }
 
   hide() {

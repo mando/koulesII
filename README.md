@@ -28,7 +28,7 @@ For offline play, run `npm run build` and open **`dist/koules-standalone.html`**
 **Settings**, in the main and pause menus, has two flight options, which the browser remembers:
 
 - **Steering** can be changed while paused.
-- **Difficulty**: the original’s five settings, described under [Difficulty](#difficulty). A change applies from the next sector start or restart.
+- **Difficulty**: the original’s five settings, described under [Difficulty](#difficulty). A change applies to your next game.
 
 Once you have reached sector 2, a sector picker appears beside **Launch mission**: step with **−** and **+**, or type a number and press **Enter** to launch. As with the original’s LEVEL menu item, a new mission can start at any sector up to the furthest one reached. The picker defaults to the last sector you started, or the next one if you cleared it. The browser saves both numbers in this site’s local storage, so clearing site data resets them. Completing sector 100 sets the next start back to sector 1 and keeps the furthest sector.
 
@@ -180,6 +180,20 @@ Every soundtrack works the same way:
 
 To audition everything by ear, visit `http://localhost:3000/sounds.html`. It plays every soundtrack's effect variants, each song at each intensity, and the jingles through the game's own mixer.
 
+## High scores
+
+After a game over or a completed mission you can type a name of up to 12 characters and post your score. **High scores** in the menu shows the top 50 for each difficulty, and a whole game is flown on one difficulty so its scores compare.
+
+The boards are built to know as little as possible:
+
+- Nothing is requested until you open a board, and nothing is sent until you press **Post high score**.
+- An entry is a name, score, sector, difficulty, and date. There are no accounts, cookies, player IDs, or analytics, and the service neither reads nor logs addresses.
+- A score that misses the top 50 is not stored. **Remove** beside your own scores deletes them; it works in the browser that posted them, which keeps the removal code in local storage.
+
+Scores are taken on trust, so the boards are for fun. The offline export has none.
+
+To run the service in development, use `npm run scores` beside `npm run dev`. It needs Node.js 22.13 or later, listens on `127.0.0.1:8787`, and saves to `.data/scores.db`; `KOULESII_SCORES_PORT` and `KOULESII_SCORES_DB` change those. In production, a web server must pass `/api/` to it. To moderate, run `npm run scores:admin -- list` or `npm run scores:admin -- remove <id>` with the same `KOULESII_SCORES_DB`.
+
 ## Story transmissions
 
 A new perspective crawl opens the game over the Three.js starfield. Its original script revisits the Dark Applepolisher and Earth’s deeply underfunded pilots. Shorter flight-control transmissions appear before sectors **1, 3, 7, 10, 14, 20, 21, 30, 32, 41, 51, 61, 71, 81, 91, and 100**, introducing each new threat and letter just before it appears. Several retell the original’s own briefings: SUBWAY’s thieves, the lost+found method, the escaped lunatics, and the Mighty Mega Super Ultra HEAVY Dark Applepolisher. A final transmission follows the Applepolisher’s destruction.
@@ -203,6 +217,7 @@ src/game/world.js                Arena size and its scale from the original
 src/game/collisions.js           Shared ship outline and hull contact geometry
 src/game/progression.js          Original sector plans, letter odds, and reinforcement rules
 src/game/progress.js             Saved furthest and last sectors
+src/game/scoreEntry.js           High score rules shared by the game and the service
 src/rendering/ThreeRenderer.js   Three.js scene, meshes, effects, and disposal
 src/rendering/ParticleField.js   Spark buffer for explosions, exhaust, and arrival clouds
 src/rendering/smoke.js           Browser smoke-page diagnostics
@@ -218,11 +233,14 @@ src/audio/cue.js                Which song plays, and how intensely
 src/audio/soundboard.js         The /sounds.html audition page
 src/ui/settings.js              Remembered sound, soundtrack, steering, difficulty, and story choices
 src/ui/MenuSystem.js            Menu visibility and focus
+src/ui/ScoreBoard.js            Posting, viewing, and removing high scores
+src/ui/scoreApi.js              Requests to the high score service
 src/ui/StorySystem.js           Narrative playback, skipping, and reading mode
 src/ui/storyContent.js          Opening and milestone transmission scripts
 src/ui/layout.js                Shared interface markup
 src/style.css                   Responsive interface styles
 scripts/build-standalone.mjs    Single-file offline export
+server/                         High score service, its SQLite storage, and moderation
 tests/                          Simulation and browser regression tests
 ```
 

@@ -9,6 +9,8 @@
     "preview": "vite preview",
     "serve": "vite preview --port 3000",
     "build:standalone": "node scripts/build-standalone.mjs",
+    "scores": "node server/main.js",
+    "scores:admin": "node server/admin.js",
     "test": "node --test tests/*.test.js",
     "test:browser": "npm run build && playwright test"
   },
@@ -34,6 +36,6 @@
   },
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.13"
   }
 }

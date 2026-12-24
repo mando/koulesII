@@ -546,6 +546,86 @@ thead th {
   color: #c0edf1;
   margin: 22px 0 8px;
 }
+.score-form {
+  margin: 14px 0 4px;
+}
+.score-entry {
+  display: flex;
+  gap: 8px;
+}
+.score-entry input {
+  flex: 1;
+  min-width: 0;
+  padding: 0 10px;
+  border: 1px solid #314757;
+  border-radius: 4px;
+  background: #101f2c;
+  color: #e0edf4;
+  font: inherit;
+  font-size: 13px;
+}
+.score-entry button {
+  flex: none;
+  width: auto;
+  margin: 0;
+}
+.panel .score-form p {
+  margin: 8px 0 0;
+  font-size: 10px;
+  line-height: 1.5;
+}
+.panel #scores-status {
+  margin: 14px 0;
+}
+#scores-status:empty {
+  display: none;
+}
+.scores-list {
+  max-height: 300px;
+  margin: 14px 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  text-align: left;
+  font-size: 12px;
+  scrollbar-color: #314757 transparent;
+}
+.scores-list li {
+  display: grid;
+  grid-template-columns: 26px 1fr auto;
+  gap: 3px 8px;
+  padding: 8px 6px;
+  border-bottom: 1px solid #1b2b39;
+}
+.scores-list .mine {
+  background: #12303a;
+}
+.score-rank,
+.score-detail {
+  color: #7f9bae;
+}
+.score-name {
+  overflow: hidden;
+  color: #e0edf4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.score-points {
+  color: #a0dce4;
+}
+.score-detail {
+  grid-column: 2;
+  font-size: 10px;
+}
+.score-remove {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #e6a0a8;
+  font-size: 10px;
+  text-align: right;
+  text-decoration: underline;
+}
 .notification {
   position: absolute;
   bottom: 45px;
@@ -974,7 +1054,8 @@ kbd:first-child {
   }
   /* Browsers zoom in on fields with text under 16px. */
   .soundtrack-picker select,
-  .sector-stepper input {
+  .sector-stepper input,
+  .score-entry input {
     font-size: 16px;
   }
   .soundtrack-picker select,
@@ -1134,6 +1215,19 @@ kbd:first-child {
   }
   .button-row > button {
     padding: 8px 4px;
+  }
+  /* The menu itself scrolls, so the list does not need to. */
+  .scores-list {
+    max-height: none;
+    font-size: 14px;
+  }
+  .score-detail,
+  .score-remove,
+  .panel .score-form p {
+    font-size: 12px;
+  }
+  .score-remove {
+    min-height: 32px;
   }
   .sector-stepper label {
     flex-direction: column;

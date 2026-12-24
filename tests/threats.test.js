@@ -18,6 +18,7 @@ function sector(level, { difficulty } = {}) {
   const random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; };
   const engine = new GameEngine({ resetKeys() {}, getControls() { return {}; } }, { playSound() {} }, random);
   if (difficulty) engine.setDifficulty(difficulty);
+  engine.applyDifficulty();
   engine.level = level;
   engine.initLevel();
   engine.gameState = "running";
@@ -390,14 +391,18 @@ test("difficulty sets ship thrust and mass, drag, and bump strength from the ori
   }
 });
 
-test("a new difficulty takes effect when the next sector starts or restarts", () => {
+test("a new difficulty waits for the next game, so a whole game is flown on one", () => {
   const engine = sector(30);
   const medium = engine.physics;
   engine.setDifficulty("very-hard");
   assert.equal(engine.physics, medium);
   assert.equal(engine.ship.mass, 4);
   engine.restartLevel();
+  assert.equal(engine.ship.mass, 4);
+  assert.deepEqual([engine.difficulty, engine.gameDifficulty], ["very-hard", "medium"]);
+  engine.startGame({ sector: 30 });
   assert.equal(engine.ship.mass, 2);
+  assert.equal(engine.gameDifficulty, "very-hard");
   close(engine.physics.cruise, 1.2 * 9 * 25 * S);
   engine.setDifficulty("nonsense");
   assert.equal(engine.difficulty, "medium");

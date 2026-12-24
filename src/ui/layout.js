@@ -43,6 +43,7 @@ export const layout = `
               <button id="show-settings" class="secondary-button">Settings</button>
               <button id="show-controls" class="secondary-button">How to play</button>
             </div>
+            <button id="show-scores" class="secondary-button when-idle">High scores</button>
             <div class="button-row when-paused">
               <button id="restart-sector" class="secondary-button touch-only">Restart · −1 ship</button>
               <button class="secondary-button return-menu">Main menu</button>
@@ -67,6 +68,15 @@ export const layout = `
             <button class="primary-button back-to-menu">Done</button>
           </div>
         </section>
+        <section id="scores-menu" class="menu hidden" aria-labelledby="scores-title">
+          <div class="panel">
+            <h2 id="scores-title">High scores</h2>
+            <div id="score-tabs" class="segmented" role="radiogroup" aria-label="Difficulty"><label><input type="radio" name="score-board" value="very-hard"><span>Very hard</span></label><label><input type="radio" name="score-board" value="hard"><span>Hard</span></label><label><input type="radio" name="score-board" value="medium"><span>Medium</span></label><label><input type="radio" name="score-board" value="easy"><span>Easy</span></label><label><input type="radio" name="score-board" value="very-easy"><span>Very easy</span></label></div>
+            <p id="scores-status" role="status"></p>
+            <ol id="scores-list" class="scores-list"></ol>
+            <button id="scores-back" class="secondary-button">← Back</button>
+          </div>
+        </section>
         <section id="controls-menu" class="menu hidden" aria-labelledby="controls-title">
           <div class="panel controls-panel">
             <span class="eyebrow accent">FLIGHT MANUAL / 01</span>
@@ -84,7 +94,17 @@ export const layout = `
         </section>
         <section id="game-over" class="menu hidden" aria-labelledby="game-over-title"><div class="panel">
           <span class="eyebrow danger" id="final-sector">LOST IN SECTOR 1</span><h2 id="game-over-title">Game over.</h2><p>You are out of ships. Flight control is out of patience.</p><div class="result-score" id="final-score">0</div><span class="eyebrow">FINAL SCORE</span>
-          <button id="fly-again" class="primary-button"><b id="fly-again-label">Fly again</b> <span>↻</span></button><button class="secondary-button return-menu">Main menu</button>
+          <div class="score-slot">
+            <form id="score-form" class="score-form hidden">
+              <div id="score-entry" class="score-entry">
+                <input id="score-name" type="text" maxlength="12" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" placeholder="Your name" aria-label="Name for the high scores">
+                <button id="score-post" class="secondary-button">Post high score</button>
+              </div>
+              <p id="score-message" role="status"></p>
+              <button id="score-view" type="button" class="secondary-button hidden">See the board</button>
+            </form>
+          </div>
+          <button id="fly-again" class="primary-button" data-autofocus><b id="fly-again-label">Fly again</b> <span>↻</span></button><button class="secondary-button return-menu">Main menu</button>
         </div></section>
         <section id="level-complete" class="menu hidden" aria-labelledby="level-complete-title"><div class="panel">
           <span class="eyebrow accent" id="level-bonus">ARENA CLEARED / +100 POINTS</span><h2 id="level-complete-title">Still in orbit.</h2><p id="level-note">Flight control has another assignment.</p><div class="result-score" id="level-score">0</div>
@@ -92,7 +112,8 @@ export const layout = `
         </div></section>
         <section id="mission-complete" class="menu hidden" aria-labelledby="mission-complete-title"><div class="panel">
           <span class="eyebrow accent" id="mission-bonus">APPLEPOLISHER DESTROYED</span><h2 id="mission-complete-title">Mission complete.</h2><p>The invoice has been marked paid.</p><div class="result-score" id="mission-score">0</div><span class="eyebrow">FINAL SCORE</span>
-          <button id="play-again" class="primary-button">Fly again <span>↻</span></button><button class="secondary-button return-menu">Main menu</button>
+          <div class="score-slot"></div>
+          <button id="play-again" class="primary-button" data-autofocus>Fly again <span>↻</span></button><button class="secondary-button return-menu">Main menu</button>
         </div></section>
         <section id="story-screen" class="story-screen hidden" role="dialog" aria-modal="true" aria-labelledby="story-title" tabindex="-1">
           <header class="story-heading"><span id="story-kicker" class="eyebrow"></span><h2 id="story-title"></h2></header>

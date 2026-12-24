@@ -6,6 +6,7 @@ import { InputManager } from "./input/InputManager.js";
 import { TouchControls } from "./input/TouchControls.js";
 import { AudioManager } from "./audio/AudioManager.js";
 import { MenuSystem } from "./ui/MenuSystem.js";
+import { ScoreBoard } from "./ui/ScoreBoard.js";
 import { StorySystem } from "./ui/StorySystem.js";
 import { OPENING_STORY, FINALE_STORY, getSectorStory } from "./ui/storyContent.js";
 import { layout, CONTROL_HINTS } from "./ui/layout.js";
@@ -53,6 +54,7 @@ export class KoulesGame {
         isFlying: () => this.gameEngine.gameState === "running",
       });
       this.menuSystem = new MenuSystem(this);
+      this.scoreBoard = new ScoreBoard({ menuSystem: this.menuSystem, storage: this.storage });
       this.story = new StorySystem(this);
       this.progress = readProgress(this.storage);
       this.renderSectorPicker();
@@ -68,6 +70,7 @@ export class KoulesGame {
     } catch (error) {
       console.error("KoulesII could not start:", error);
       this.story?.destroy();
+      this.scoreBoard?.destroy();
       this.view?.dispose();
       this.touchControls?.destroy();
       this.inputManager?.destroy();
@@ -95,7 +98,7 @@ export class KoulesGame {
       this.setControlMode(event.target.value);
       this.saveSettings({ controlMode: this.gameEngine.controlMode });
     });
-    // Like the original menu, a new setting applies from the next sector start.
+    // A new difficulty applies to the next game.
     listen($("difficulty"), "change", (event) => {
       this.gameEngine.setDifficulty(event.target.value);
       this.saveSettings({ difficulty: this.gameEngine.difficulty });
@@ -173,6 +176,7 @@ export class KoulesGame {
       $("final-sector").textContent = `LOST IN SECTOR ${data.level}`;
       $("fly-again-label").textContent = data.level > 1 ? `Fly again from sector ${data.level}` : "Fly again";
       $("final-score").textContent = data.score.toLocaleString();
+      this.offerScore("game-over", data);
       this.menuSystem.show("game-over");
       this.updateStatus();
     });
@@ -186,6 +190,7 @@ export class KoulesGame {
       this.recordProgress({ ...this.progress, lastSector: 1 });
       const finish = () => {
         this.gameEngine.gameState = "missionComplete";
+        this.offerScore("mission-complete", data);
         this.menuSystem.show("mission-complete");
         this.updateStatus();
       };
@@ -219,6 +224,7 @@ export class KoulesGame {
     if (event.key === "Escape") {
       event.preventDefault();
       if (["controls-menu", "settings-menu"].includes(this.menuSystem.currentMenu)) this.menuSystem.show("main-menu");
+      else if (this.menuSystem.currentMenu === "scores-menu") this.scoreBoard.close();
       else if (this.gameEngine.gameState === "running") this.pauseGame();
       else if (this.gameEngine.gameState === "paused") this.resumeGame();
     } else if (event.key === "?") {
@@ -249,6 +255,10 @@ export class KoulesGame {
     if (!resizeWorld(fitWorld({ width, height }))) return;
     document.documentElement.style.setProperty("--arena-aspect", WORLD.width / WORLD.height);
     this.view.rebuildArena();
+  }
+
+  offerScore(menuId, { score, level }) {
+    this.scoreBoard.offer(menuId, { score, sector: level, difficulty: this.gameEngine.gameDifficulty });
   }
 
   setControlMode(mode) {
@@ -460,6 +470,7 @@ export class KoulesGame {
     this.events.abort();
     clearTimeout(this.notificationTimer);
     this.story?.destroy();
+    this.scoreBoard?.destroy();
     this.touchControls?.destroy();
     this.inputManager?.destroy();
     this.audioManager?.destroy();

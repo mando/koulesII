@@ -1,8 +1,12 @@
 import { defineConfig } from "vite";
 
+// The high score service, from `npm run scores`.
+const proxy = { "/api": "http://127.0.0.1:8787" };
+
 export default defineConfig({
   base: "./",
-  server: { port: 3000, open: true, host: true, allowedHosts: ["localhost", "euler.local"] },
+  server: { port: 3000, open: true, host: true, allowedHosts: ["localhost", "euler.local"], proxy },
+  preview: { proxy },
   build: {
     target: "es2022",
     outDir: "dist",

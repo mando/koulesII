@@ -191,17 +191,20 @@ export class GameEngine {
   }
 
   setDifficulty(name) {
-    // Takes effect when the next sector starts or restarts, as in the original.
+    // Takes effect with the next game. The original allowed changes between
+    // sectors, but a score belongs to one difficulty's board.
     this.difficulty = name in DIFFICULTIES ? name : "medium";
   }
 
   applyDifficulty() {
+    this.gameDifficulty = this.difficulty;
     this.tuning = DIFFICULTIES[this.difficulty];
     this.physics = physicsFor(this.tuning);
   }
 
   startGame({ difficulty = this.difficulty, sector = 1 } = {}) {
     this.setDifficulty(difficulty);
+    this.applyDifficulty();
     // The original's menu could start any sector up to the furthest reached.
     this.level = Number.isInteger(sector) ? Math.min(Math.max(sector, 1), FINAL_SECTOR) : 1;
     this.score = 0;
@@ -225,7 +228,6 @@ export class GameEngine {
     this.bumpPoints = 0;
     this.pressureKey = null;
     this.sectorPlan = getSectorPlan(this.level);
-    this.applyDifficulty();
     this.accumulator = 0;
     this.inputManager.resetKeys();
     this.emit("clear");
