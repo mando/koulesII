@@ -1,6 +1,6 @@
 import { defineConfig } from "vite";
 
-// The high score service, from `npm run scores`.
+// The high scores and online rooms, from `npm run scores`.
 const proxy = { "/api": "http://127.0.0.1:8787" };
 
 export default defineConfig({

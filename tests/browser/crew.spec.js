@@ -17,7 +17,8 @@ test.afterEach(async ({ page }) => {
 const engine = (page, read) => page.evaluate(read);
 
 test("two pilots fly their own ships from one keyboard", async ({ page }) => {
-  await page.getByRole("button", { name: "Two players" }).click();
+  await page.getByRole("button", { name: "Play together" }).click();
+  await page.getByRole("button", { name: "Two players, one keyboard" }).click();
   await expect(page.locator("#ships")).toHaveText("10");
   await expect(page.locator("#controls-info")).toContainText("Pilot 2");
   await page.evaluate(() => {
@@ -43,7 +44,8 @@ test("two pilots fly their own ships from one keyboard", async ({ page }) => {
 });
 
 test("R does nothing for a crew, which restarts from the pause menu", async ({ page }) => {
-  await page.getByRole("button", { name: "Two players" }).click();
+  await page.getByRole("button", { name: "Play together" }).click();
+  await page.getByRole("button", { name: "Two players, one keyboard" }).click();
   await page.keyboard.press("r");
   await expect(page.locator("#ships")).toHaveText("10");
   await page.keyboard.press("Escape");
@@ -61,7 +63,8 @@ test("a crew's game over offers no solo board, and flying again keeps the crew",
     gameEngine.ships = gameEngine.crewSize;
     gameEngine.fleet.forEach((ship) => gameEngine.destroyObject(ship, "wall"));
   });
-  await page.getByRole("button", { name: "Two players" }).click();
+  await page.getByRole("button", { name: "Play together" }).click();
+  await page.getByRole("button", { name: "Two players, one keyboard" }).click();
   await lose();
   await expect(page.locator("#game-over")).toBeVisible();
   await expect(page.locator("#score-form")).toBeHidden();

@@ -1,49 +1,42 @@
 import { createServer } from "node:http";
 import { readEntry, isBoard } from "../src/game/scoreEntry.js";
+import { HttpError, rateLimit, readJson } from "./http.js";
 import { isBlocked } from "./names.js";
+import { Rooms } from "./rooms.js";
 
 const MAX_BODY = 1024;
-// One limit for everyone together: a limit per player would mean tracking addresses.
+const MAX_ROOM_BODY = 12 * 1024;
 const POSTS_PER_MINUTE = 60;
+const ROOMS_PER_MINUTE = 30;
+const JOINS_PER_MINUTE = 60;
 
-class HttpError extends Error {
-  constructor(status, message) {
-    super(message);
-    this.status = status;
+/** The high scores and the online rooms. It keeps no log of requests and never reads a player's address. */
+export function createApp(store, { now = () => Date.now(), postsPerMinute = POSTS_PER_MINUTE, rooms = new Rooms({ now }) } = {}) {
+  const takePost = rateLimit(postsPerMinute, now, "Too many scores at once. Try again in a minute.");
+  const takeRoom = rateLimit(ROOMS_PER_MINUTE, now, "Too many rooms at once. Try again in a minute.");
+  const takeJoin = rateLimit(JOINS_PER_MINUTE, now, "Too many players at once. Try again in a minute.");
+
+  async function handleRoom(request, path, gone) {
+    if (request.method !== "POST") throw new HttpError(404, "Not found.");
+    const body = await readJson(request, MAX_ROOM_BODY) ?? {};
+    const [, code, action] = path.match(/^\/([A-Z0-9]{1,12})\/(join|wait|answer|close)$/) ?? [];
+    if (path === "") {
+      takeRoom();
+      return rooms.create();
+    }
+    if (action === "join") {
+      takeJoin();
+      return rooms.join(code, body.offer, gone);
+    }
+    if (action === "wait") return rooms.waitForGuests(code, body.key, gone);
+    if (action === "answer") return rooms.answer(code, body.key, body.id, body);
+    if (action === "close") return rooms.close(code, body.key);
+    throw new HttpError(404, "Not found.");
   }
-}
 
-async function readJson(request) {
-  // Other sites' pages cannot send JSON here without permission, which is never given.
-  if (!/^application\/json\b/i.test(request.headers["content-type"] ?? "")) throw new HttpError(415, "Send JSON.");
-  const chunks = [];
-  let size = 0;
-  for await (const chunk of request) {
-    size += chunk.length;
-    if (size > MAX_BODY) throw new HttpError(413, "Too large.");
-    chunks.push(chunk);
-  }
-  try {
-    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
-  } catch {
-    throw new HttpError(400, "Not valid JSON.");
-  }
-}
-
-/** The score service. It keeps no log of requests and never reads a player's address. */
-export function createApp(store, { now = () => Date.now(), postsPerMinute = POSTS_PER_MINUTE } = {}) {
-  let allowance = postsPerMinute;
-  let checked = now();
-  const takePost = () => {
-    const time = now();
-    allowance = Math.min(postsPerMinute, allowance + Math.max(0, time - checked) / 60_000 * postsPerMinute);
-    checked = time;
-    if (allowance < 1) throw new HttpError(429, "Too many scores at once. Try again in a minute.");
-    allowance--;
-  };
-
-  async function handle(request) {
+  async function handle(request, gone) {
     const url = new URL(request.url, "http://localhost");
+    if (/^\/api\/rooms(\/|$)/.test(url.pathname)) return handleRoom(request, url.pathname.slice("/api/rooms".length), gone);
     const id = url.pathname.match(/^\/api\/scores\/(\d{1,15})$/)?.[1];
     if (url.pathname === "/api/scores" && request.method === "GET") {
       const board = { mode: url.searchParams.get("mode") ?? "solo", difficulty: url.searchParams.get("difficulty") };
@@ -52,13 +45,13 @@ export function createApp(store, { now = () => Date.now(), postsPerMinute = POST
     }
     if (url.pathname === "/api/scores" && request.method === "POST") {
       takePost();
-      const entry = readEntry(await readJson(request));
+      const entry = readEntry(await readJson(request, MAX_BODY));
       if (!entry) throw new HttpError(400, "Not a valid score.");
       if (entry.names.some(isBlocked)) throw new HttpError(422, "Please pick another name.");
       return store.add(entry, new Date(now()).toISOString().slice(0, 10));
     }
     if (id && request.method === "DELETE") {
-      const { code } = await readJson(request) ?? {};
+      const { code } = await readJson(request, MAX_BODY) ?? {};
       if (typeof code !== "string" || !store.remove(Number(id), code)) throw new HttpError(404, "No such score.");
       return { removed: true };
     }
@@ -66,10 +59,12 @@ export function createApp(store, { now = () => Date.now(), postsPerMinute = POST
   }
 
   return createServer(async (request, response) => {
+    const hangup = new AbortController();
+    response.on("close", () => hangup.abort());
     let status = 200;
     let body;
     try {
-      body = await handle(request);
+      body = await handle(request, hangup.signal);
     } catch (error) {
       status = error.status ?? 500;
       body = { error: error.status ? error.message : "Something went wrong." };

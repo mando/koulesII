@@ -499,6 +499,37 @@ h2 {
 .pilot-2 {
   color: #ff6b7c;
 }
+.pilot-3 {
+  color: #89e6a4;
+}
+.pilot-4 {
+  color: #ffcf70;
+}
+.pilot-5 {
+  color: #c49bff;
+}
+.panel .online-notice {
+  margin: 16px 0 6px;
+}
+#join-form {
+  margin-top: 10px;
+}
+.panel #together-status {
+  margin: 12px 0 0;
+}
+.panel #together-status:empty {
+  display: none;
+}
+.room-pilots {
+  margin: 16px 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  line-height: 2;
+}
+.primary-button:disabled {
+  opacity: 0.45;
+}
 #controls-info .pilot-2 {
   margin-left: 18px;
 }

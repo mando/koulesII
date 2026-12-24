@@ -1,26 +1,14 @@
 import { test as base, expect } from "@playwright/test";
 import { showStories } from "./menu.js";
-import { ScoreStore } from "../../server/ScoreStore.js";
-import { createApp } from "../../server/app.js";
+import { startService } from "./service.js";
 
 // Each test gets the real service with an empty database.
 const test = base.extend({
   scores: async ({ page }, use) => {
-    const store = new ScoreStore(":memory:");
-    const server = createApp(store);
-    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const service = { store, requests: [], down: false };
-    await page.route("**/api/**", async (route) => {
-      const { pathname, search } = new URL(route.request().url());
-      service.requests.push(`${route.request().method()} ${pathname}${search}`);
-      if (service.down) return route.abort();
-      const response = await route.fetch({ url: `http://127.0.0.1:${server.address().port}${pathname}${search}` });
-      return route.fulfill({ response });
-    });
+    const service = await startService();
+    await service.serve(page);
     await use(service);
-    server.close();
-    server.closeAllConnections();
-    store.close();
+    service.stop();
   },
 });
 

@@ -55,15 +55,21 @@ On a phone or tablet, **drag anywhere** to fly. The stick appears under your thu
 
 Clear all balls, lunatics, and inspectors to advance. Every ball chases your ship, falling back toward the center while it is shielded or gone. Walls destroy balls and ships. Ordinary black holes absorb anything that touches them and pull ships and enemies within 165 arena units, a change from the original. The pull rises evenly from the edge to the center, where it is 25% of a ball’s thrust at sector 7 and 50% from sector 21. Overlapping holes never pull harder than one, a shielded ship is immune, and at most 4 holes (8 by the last sectors) can be open at once. Later sectors add the original’s other threats; see [Later threats](#later-threats).
 
-### Two players
+### Playing together
 
-**Two players** on the main menu starts a co-op game on one keyboard, at the sector the picker shows. It needs a keyboard, so touch screens do not offer it.
+**Play together** on the main menu starts a co-op game at the sector the picker shows: two players on one keyboard, or up to five [online](#online-rooms), each on their own device.
 
-- The crew shares one score and one supply of ships: ten to start, and four back for each cleared sector, up to ten. A wrecked pilot flies again after the usual warning ring as long as there is a ship nobody else is flying. The game ends when no ship is left.
+- The crew shares one score and one supply of ships: five for each pilot to start, and two for each pilot back when a sector is cleared, up to where it started. A wrecked pilot flies again after the usual warning ring as long as there is a ship nobody else is flying. The game ends when no ship is left.
 - Balls chase the nearest unshielded ship. Letters upgrade only the ship that touches them, and crewmates bounce off each other for no points.
 - Sectors start with more balls, and small balls, heavy balls, and lunatics arrive faster, at the original’s rates for a crew. New threats still debut in the same sectors as in a solo game, so heavy balls come two sectors later than the original’s crews met them.
 - Restarting a sector costs one ship and must leave one for each pilot.
 - Crew games do not go on the high score boards, which rank solo games.
+
+### Online rooms
+
+Choose **Play together**, then **Host an online room**, and send a friend the link or the six-letter code. They can join on a computer, phone, or tablet. The host picks the sector and difficulty and launches once everyone is in; nobody can join mid-game. Anyone can pause, resume, start the next sector, or fly again. If a guest leaves, the others play on; if the host leaves, the game ends. Everyone flies in the original 960 × 720 arena, and transmissions are off.
+
+The players' browsers connect directly to each other over WebRTC, and the host's browser runs the game. The server only introduces them: it passes along each side's connection details, which include network addresses, and forgets them once delivered. No game data goes through it, and it keeps no record of rooms. Direct connections let everyone in a room see each other's IP address, and the menu says so before anyone hosts or joins. Some networks do not allow direct connections. There is no relay to fall back on, so the game says when it could not connect.
 
 ### Letter balls
 
@@ -203,7 +209,7 @@ The boards are built to know as little as possible:
 
 Scores are taken on trust, so the boards are for fun. The offline export has none.
 
-To run the service in development, use `npm run scores` beside `npm run dev`. It needs Node.js 22.13 or later, listens on `127.0.0.1:8787`, and saves to `.data/scores.db`; `KOULESII_SCORES_PORT` and `KOULESII_SCORES_DB` change those. In production, a web server must pass `/api/` to it. To moderate, run `npm run scores:admin -- list` or `npm run scores:admin -- remove <id>` with the same `KOULESII_SCORES_DB`.
+To run the service in development, use `npm run scores` beside `npm run dev`. It needs Node.js 22.13 or later, listens on `127.0.0.1:8787`, and saves to `.data/scores.db`; `KOULESII_SCORES_PORT` and `KOULESII_SCORES_DB` change those. In production, a web server must pass `/api/` to it. The same service introduces online players and helps their browsers find their public addresses (STUN) on UDP port 3478, or `KOULESII_STUN_PORT`; that port must be reachable from the internet, and requests to it are not logged. Without it, only players on the same network can connect. To moderate, run `npm run scores:admin -- list` or `npm run scores:admin -- remove <id>` with the same `KOULESII_SCORES_DB`.
 
 ## Story transmissions
 

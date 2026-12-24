@@ -6,10 +6,11 @@ import { InputManager } from "./input/InputManager.js";
 import { TouchControls } from "./input/TouchControls.js";
 import { AudioManager } from "./audio/AudioManager.js";
 import { MenuSystem } from "./ui/MenuSystem.js";
+import { OnlineLobby, pilotName } from "./ui/OnlineLobby.js";
 import { ScoreBoard } from "./ui/ScoreBoard.js";
 import { StorySystem } from "./ui/StorySystem.js";
 import { OPENING_STORY, FINALE_STORY, getSectorStory } from "./ui/storyContent.js";
-import { layout, CONTROL_HINTS, CREW_HINT } from "./ui/layout.js";
+import { layout, CONTROL_HINTS, CREW_HINT, onlineHint } from "./ui/layout.js";
 import { readProgress, recordSector, writeProgress } from "./game/progress.js";
 import { readSettings, writeSettings } from "./ui/settings.js";
 import { SOUNDTRACKS } from "./audio/styles/index.js";
@@ -47,6 +48,9 @@ export class KoulesGame {
       this.settings = readSettings(this.storage);
       this.audioManager = new AudioManager(undefined, { soundtrack: this.settings.soundtrack });
       this.gameEngine = new GameEngine(this.inputManager, this.audioManager);
+      // An online guest flies a copy of the host's game; this one waits.
+      this.soloEngine = this.gameEngine;
+      this.online = null;
       this.touchControls = new TouchControls({
         inputManager: this.inputManager,
         stick: $("touch-stick"),
@@ -56,21 +60,24 @@ export class KoulesGame {
       this.menuSystem = new MenuSystem(this);
       this.scoreBoard = new ScoreBoard({ menuSystem: this.menuSystem, storage: this.storage });
       this.story = new StorySystem(this);
+      this.lobby = new OnlineLobby(this);
       this.progress = readProgress(this.storage);
       this.renderSectorPicker();
       this.renderSoundtrackPicker();
       this.applyAudioSettings();
       this.setupEvents();
+      this.bindEngine(this.gameEngine);
       this.applyFlightSettings();
       this.gameEngine.initLevel();
       this.view.sync(this.gameEngine, 0, false);
       $("loading").classList.add("hidden");
       this.view.renderer.setAnimationLoop((time) => this.frame(time));
-      this.showOpening();
+      if (!this.lobby.openInvitation()) this.showOpening();
     } catch (error) {
       console.error("KoulesII could not start:", error);
       this.story?.destroy();
       this.scoreBoard?.destroy();
+      this.lobby?.destroy();
       this.view?.dispose();
       this.touchControls?.destroy();
       this.inputManager?.destroy();
@@ -105,7 +112,7 @@ export class KoulesGame {
       this.saveSettings({ difficulty: this.gameEngine.difficulty });
     });
     listen($("show-stories"), "change", (event) => this.saveSettings({ stories: event.target.checked }));
-    listen($("play-again"), "click", () => this.startGame(1, this.gameEngine.crewSize));
+    listen($("play-again"), "click", () => this.playAgain());
     listen($("resume-game"), "click", () => this.resumeGame());
     listen($("pause-game"), "click", () => this.pauseGame());
     listen($("restart-sector"), "click", () => {
@@ -118,11 +125,12 @@ export class KoulesGame {
     document.querySelectorAll(".back-to-menu").forEach((button) =>
       listen(button, "click", () => this.menuSystem.show("main-menu")));
     listen($("fly-again"), "click", () => this.flyAgain());
-    listen($("next-level"), "click", () => {
-      this.gameEngine.nextLevel();
-      this.beginSector();
-    });
+    listen($("next-level"), "click", () => this.nextSector());
     document.querySelectorAll(".return-menu").forEach((button) => listen(button, "click", () => {
+      if (this.online) {
+        this.leaveOnline();
+        return;
+      }
       this.gameEngine.gameState = "menu";
       this.menuSystem.show("main-menu");
       this.updateStatus();
@@ -154,23 +162,32 @@ export class KoulesGame {
       if (event.target.closest?.("button")) this.audioManager.playSound("ui");
     });
     listen(document, "keydown", (event) => this.handleKey(event));
-    listen(window, "blur", () => this.pauseGame());
+    // Online, looking away does not stop the game for everyone.
+    listen(window, "blur", () => { if (!this.online) this.pauseGame(); });
     listen(window, "focus", () => this.story.resume());
     listen(document, "visibilitychange", () => {
       this.audioManager.setHidden(document.hidden);
-      if (document.hidden) this.pauseGame();
+      // A hidden host cannot run the game, so it pauses for the crew.
+      if (document.hidden) {
+        if (this.online?.isHost !== false) this.pauseGame();
+        if (this.online?.isHost) this.online.tick();
+      }
       else this.story.resume();
     });
-    this.gameEngine.on("scoreUpdate", (data) => this.updateScore(data));
-    this.gameEngine.on("pressureUpdate", (data) => this.updatePressure(data));
-    this.gameEngine.on("effect", (data) => this.view.createExplosion(data));
-    this.gameEngine.on("clear", () => {
+  }
+
+  /** Shows what an engine reports, whether it is the real one or an online guest's copy. */
+  bindEngine(engine) {
+    engine.on("scoreUpdate", (data) => this.updateScore(data));
+    engine.on("pressureUpdate", (data) => this.updatePressure(data));
+    engine.on("effect", (data) => this.view.createExplosion(data));
+    engine.on("clear", () => {
       this.view.clear();
       this.shapeArena();
     });
-    this.gameEngine.on("shipLost", ({ ships, replaced }) => this.notify(`Ship lost · ${
+    engine.on("shipLost", ({ ships, replaced }) => this.notify(`Ship lost · ${
       ships === 0 ? "no ships left" : !replaced ? "no replacement left" : ships === 1 ? "last ship incoming" : `${ships} ships left`}`));
-    this.gameEngine.on("gameOver", (data) => {
+    engine.on("gameOver", (data) => {
       clearTimeout(this.notificationTimer);
       $("notification").classList.add("hidden");
       this.audioManager.playJingle("lost");
@@ -181,7 +198,7 @@ export class KoulesGame {
       this.menuSystem.show("game-over");
       this.updateStatus();
     });
-    this.gameEngine.on("missionComplete", (data) => {
+    engine.on("missionComplete", (data) => {
       clearTimeout(this.notificationTimer);
       $("notification").classList.add("hidden");
       this.audioManager.playJingle("complete");
@@ -195,10 +212,10 @@ export class KoulesGame {
         this.menuSystem.show("mission-complete");
         this.updateStatus();
       };
-      if ($("show-stories").checked) this.story.show(FINALE_STORY, finish);
+      if ($("show-stories").checked && !this.online) this.story.show(FINALE_STORY, finish);
       else finish();
     });
-    this.gameEngine.on("levelComplete", (data) => {
+    engine.on("levelComplete", (data) => {
       this.audioManager.playJingle("clear");
       $("level-bonus").textContent = data.shipBonus ?
         `ARENA CLEARED / +${data.sectorBonus} + ${data.shipsLeft} ${data.shipsLeft === 1 ? "SHIP" : "SHIPS"} × 20` :
@@ -224,7 +241,7 @@ export class KoulesGame {
     if (event.repeat || event.target.closest?.("select, textarea, input:not([type=radio], [type=checkbox])")) return;
     if (event.key === "Escape") {
       event.preventDefault();
-      if (["controls-menu", "settings-menu"].includes(this.menuSystem.currentMenu)) this.menuSystem.show("main-menu");
+      if (["controls-menu", "settings-menu", "together-menu"].includes(this.menuSystem.currentMenu)) this.menuSystem.show("main-menu");
       else if (this.menuSystem.currentMenu === "scores-menu") this.scoreBoard.close();
       else if (this.gameEngine.gameState === "running") this.pauseGame();
       else if (this.gameEngine.gameState === "paused") this.resumeGame();
@@ -244,7 +261,8 @@ export class KoulesGame {
   /** Starts a new game at the sector the last one ended in, without repeating its briefing. */
   flyAgain() {
     if (this.gameEngine.gameState !== "gameOver") return;
-    this.gameEngine.startGame({ difficulty: checkedChoice("difficulty"), sector: this.gameEngine.level, crew: this.gameEngine.crewSize });
+    if (this.askHost("again")) return;
+    this.gameEngine.startGame({ difficulty: checkedChoice("difficulty"), sector: this.gameEngine.level, crew: this.nextCrew() });
     this.enterFlight();
   }
 
@@ -253,8 +271,9 @@ export class KoulesGame {
    * and the arena keeps the original's shape.
    */
   shapeArena() {
+    // Online, everyone shares one arena, so it keeps the original's shape.
     const { clientWidth: width, clientHeight: height } = $("arena-space");
-    if (!resizeWorld(fitWorld({ width, height }))) return;
+    if (!resizeWorld(fitWorld(this.online ? {} : { width, height }))) return;
     document.documentElement.style.setProperty("--arena-aspect", WORLD.width / WORLD.height);
     this.view.rebuildArena();
   }
@@ -275,7 +294,8 @@ export class KoulesGame {
   }
 
   renderControlHints() {
-    $("controls-info").innerHTML = this.gameEngine.crewSize > 1 ? CREW_HINT : CONTROL_HINTS[this.gameEngine.controlMode];
+    const me = this.gameEngine.me ?? 0;
+    $("controls-info").innerHTML = this.online ? onlineHint(me, pilotName(me)) : this.gameEngine.crewSize > 1 ? CREW_HINT : CONTROL_HINTS[this.gameEngine.controlMode];
   }
 
   startGame(sector = 1, crew = 1) {
@@ -295,6 +315,85 @@ export class KoulesGame {
       this.menuSystem.show("main-menu");
       this.updateStatus();
     });
+  }
+
+  playAgain() {
+    if (this.gameEngine.gameState === "missionComplete" && !this.askHost("again")) this.startGame(1, this.nextCrew());
+  }
+
+  nextSector() {
+    if (this.gameEngine.gameState !== "levelComplete" || this.askHost("next")) return;
+    this.gameEngine.nextLevel();
+    this.beginSector();
+  }
+
+  /** Online guests ask the host's game to do things. Returns whether this did. */
+  askHost(action) {
+    if (this.online?.isHost !== false) return false;
+    this.online.request(action);
+    return true;
+  }
+
+  /** Does what an online guest asked for, if the game is at that point. */
+  handleRequest(action) {
+    if (action === "pause") this.pauseGame();
+    // A hidden page draws no frames, so its game would not move.
+    else if (document.hidden) return;
+    else if (action === "resume") this.resumeGame();
+    else if (action === "next") this.nextSector();
+    else if (this.gameEngine.gameState === "gameOver") this.flyAgain();
+    else this.playAgain();
+  }
+
+  /** How many fly in the next game: online, whoever is in the room now. */
+  nextCrew() {
+    return this.online ? this.online.launch() : this.gameEngine.crewSize;
+  }
+
+  launchOnline() {
+    this.startGame(this.chosenSector(), this.nextCrew());
+  }
+
+  joinOnline(session) {
+    this.online = session;
+    this.gameEngine = session.engine;
+    this.gameEngine.setControlMode(this.settings.controlMode);
+    this.bindEngine(this.gameEngine);
+    this.updateStatus();
+  }
+
+  enterOnlineSector() {
+    this.recordProgress(recordSector(this.progress, this.gameEngine.level));
+    this.renderControlHints();
+    this.enterFlight();
+    this.notify(`You are ${pilotName(this.gameEngine.me)}`);
+  }
+
+  showOnlineState(state) {
+    if (state === "paused") this.menuSystem.show("main-menu");
+    else this.menuSystem.hide();
+    this.inputManager.resetKeys();
+    this.lastTime = null;
+    this.updateStatus();
+  }
+
+  pilotLeft(pilot) {
+    if (this.gameEngine.gameState !== "menu") this.notify(`${pilotName(pilot)} left`);
+  }
+
+  /** Leaves the room and goes back to solo play, saying why if it was not the player's choice. */
+  leaveOnline(reason = "") {
+    this.lobby.leave();
+    this.online = null;
+    this.gameEngine = this.soloEngine;
+    this.gameEngine.crewSize = 1;
+    this.gameEngine.initLevel();
+    this.gameEngine.gameState = "menu";
+    clearTimeout(this.notificationTimer);
+    $("notification").classList.add("hidden");
+    this.setControlMode(this.settings.controlMode);
+    this.lobby.open(reason);
+    this.updateStatus();
   }
 
   recordProgress(progress) {
@@ -338,7 +437,7 @@ export class KoulesGame {
   beginSector() {
     this.recordProgress(recordSector(this.progress, this.gameEngine.level));
     const briefing = getSectorStory(this.gameEngine.level);
-    if (briefing && $("show-stories").checked) {
+    if (briefing && $("show-stories").checked && !this.online) {
       this.story.show(briefing, () => this.enterFlight());
     } else this.enterFlight();
   }
@@ -358,14 +457,14 @@ export class KoulesGame {
       this.story.pause();
       return;
     }
-    if (this.gameEngine.gameState !== "running") return;
+    if (this.gameEngine.gameState !== "running" || this.askHost("pause")) return;
     this.gameEngine.pause();
     this.menuSystem.show("main-menu");
     this.updateStatus();
   }
 
   resumeGame() {
-    if (this.gameEngine.gameState !== "paused") return;
+    if (this.gameEngine.gameState !== "paused" || this.askHost("resume")) return;
     this.gameEngine.resume();
     this.lastTime = null;
     this.menuSystem.hide();
@@ -376,6 +475,7 @@ export class KoulesGame {
     const seconds = this.lastTime === null ? 0 : (time - this.lastTime) / 1000;
     this.lastTime = time;
     this.gameEngine.update(seconds);
+    this.online?.tick();
     this.view.sync(this.gameEngine, seconds, this.displayStats);
     this.view.render();
     this.updateAudio();
@@ -487,6 +587,7 @@ export class KoulesGame {
     clearTimeout(this.notificationTimer);
     this.story?.destroy();
     this.scoreBoard?.destroy();
+    this.lobby?.destroy();
     this.touchControls?.destroy();
     this.inputManager?.destroy();
     this.audioManager?.destroy();
