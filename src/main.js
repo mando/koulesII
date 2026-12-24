@@ -91,7 +91,7 @@ export class KoulesGame {
     const listen = (target, event, callback, options = {}) =>
       target.addEventListener(event, callback, { ...options, signal: this.events.signal });
     listen($("start-game"), "click", () => this.startGame(this.chosenSector()));
-    listen($("start-crew"), "click", () => this.startGame(this.chosenSector(), 2));
+    listen($("start-crew"), "click", () => this.startGame(this.chosenSector(), { crew: 2 }));
     listen($("start-sector"), "click", (event) => {
       const step = Number(event.target.closest("[data-step]")?.dataset.step);
       if (step) this.chooseSector(this.chosenSector() + step);
@@ -162,8 +162,11 @@ export class KoulesGame {
       if (event.target.closest?.("button")) this.audioManager.playSound("ui");
     });
     listen(document, "keydown", (event) => this.handleKey(event));
-    // Online, looking away does not stop the game for everyone.
-    listen(window, "blur", () => { if (!this.online) this.pauseGame(); });
+    // Looking away does not stop an online game for the others. A host still
+    // alone is probably sending someone the link.
+    listen(window, "blur", () => {
+      if (!this.online || this.online.guests?.length === 0) this.pauseGame();
+    });
     listen(window, "focus", () => this.story.resume());
     listen(document, "visibilitychange", () => {
       this.audioManager.setHidden(document.hidden);
@@ -262,7 +265,7 @@ export class KoulesGame {
   flyAgain() {
     if (this.gameEngine.gameState !== "gameOver") return;
     if (this.askHost("again")) return;
-    this.gameEngine.startGame({ difficulty: checkedChoice("difficulty"), sector: this.gameEngine.level, crew: this.nextCrew() });
+    this.gameEngine.startGame({ difficulty: checkedChoice("difficulty"), sector: this.gameEngine.level, ...this.nextCrew() });
     this.enterFlight();
   }
 
@@ -298,12 +301,12 @@ export class KoulesGame {
     $("controls-info").innerHTML = this.online ? onlineHint(me, pilotName(me)) : this.gameEngine.crewSize > 1 ? CREW_HINT : CONTROL_HINTS[this.gameEngine.controlMode];
   }
 
-  startGame(sector = 1, crew = 1) {
+  startGame(sector = 1, crew = { crew: 1 }) {
     this.story.cancel();
     clearTimeout(this.notificationTimer);
     $("notification").classList.add("hidden");
     this.audioManager.resume();
-    this.gameEngine.startGame({ difficulty: checkedChoice("difficulty"), sector, crew });
+    this.gameEngine.startGame({ difficulty: checkedChoice("difficulty"), sector, ...crew });
     this.renderControlHints();
     this.beginSector();
   }
@@ -338,16 +341,16 @@ export class KoulesGame {
   handleRequest(action) {
     if (action === "pause") this.pauseGame();
     // A hidden page draws no frames, so its game would not move.
-    else if (document.hidden) return;
+    else if (document.hidden) this.online.tell({ type: "away" });
     else if (action === "resume") this.resumeGame();
     else if (action === "next") this.nextSector();
     else if (this.gameEngine.gameState === "gameOver") this.flyAgain();
     else this.playAgain();
   }
 
-  /** How many fly in the next game: online, whoever is in the room now. */
+  /** Who flies in the next game: online, whoever is here now. */
   nextCrew() {
-    return this.online ? this.online.launch() : this.gameEngine.crewSize;
+    return this.online ? this.online.launch() : { crew: this.gameEngine.crewSize };
   }
 
   launchOnline() {
@@ -377,11 +380,7 @@ export class KoulesGame {
     this.updateStatus();
   }
 
-  pilotLeft(pilot) {
-    if (this.gameEngine.gameState !== "menu") this.notify(`${pilotName(pilot)} left`);
-  }
-
-  /** Leaves the room and goes back to solo play, saying why if it was not the player's choice. */
+  /** Leaves the online game and goes back to solo play, saying why if it was not the player's choice. */
   leaveOnline(reason = "") {
     this.lobby.leave();
     this.online = null;

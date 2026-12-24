@@ -57,7 +57,7 @@ Clear all balls, lunatics, and inspectors to advance. Every ball chases your shi
 
 ### Playing together
 
-**Play together** on the main menu starts a co-op game at the sector the picker shows: two players on one keyboard, or up to five [online](#online-rooms), each on their own device.
+**Play together** on the main menu starts a co-op game at the sector the picker shows: two players on one keyboard, or up to five [online](#online-games), each on their own device.
 
 - The crew shares one score and one supply of ships: five for each pilot to start, and two for each pilot back when a sector is cleared, up to where it started. A wrecked pilot flies again after the usual warning ring as long as there is a ship nobody else is flying. The game ends when no ship is left.
 - Balls chase the nearest unshielded ship. Letters upgrade only the ship that touches them, and crewmates bounce off each other for no points.
@@ -65,11 +65,16 @@ Clear all balls, lunatics, and inspectors to advance. Every ball chases your shi
 - Restarting a sector costs one ship and must leave one for each pilot.
 - Crew games do not go on the high score boards, which rank solo games.
 
-### Online rooms
+### Online games
 
-Choose **Play together**, then **Host an online room**, and send a friend the link or the six-letter code. They can join on a computer, phone, or tablet. The host picks the sector and difficulty and launches once everyone is in; nobody can join mid-game. Anyone can pause, resume, start the next sector, or fly again. If a guest leaves, the others play on; if the host leaves, the game ends. Everyone flies in the original 960 × 720 arena, and transmissions are off.
+Choose **Play together**, then **Start an online game**. You start flying at once, and friends can join at any time with the link or the six-letter code, on a computer, phone, or tablet. The code stays beside the score (select it to copy the link), and the pause menu shows both.
 
-The players' browsers connect directly to each other over WebRTC, and the host's browser runs the game. The server only introduces them: it passes along each side's connection details, which include network addresses, and forgets them once delivered. No game data goes through it, and it keeps no record of rooms. Direct connections let everyone in a room see each other's IP address, and the menu says so before anyone hosts or joins. Some networks do not allow direct connections. There is no relay to fall back on, so the game says when it could not connect.
+- A friend who joins lands through a warning ring, even mid-sector, and brings five ships for everyone to share, up to five for each pilot. The current sector stays as it is; the next one sends a crowd for the new crew. Someone who joins after a game over flies in the next game.
+- Anyone can pause, resume, start the next sector, or fly again. While you are alone, looking away pauses the game, so you can send the link.
+- If a guest leaves, the others play on, and the guest can join again. If the host leaves, the game ends. A game also waits while the host's browser is in the background.
+- The host picks the starting sector and difficulty. Everyone flies in the original 960 × 720 arena, and transmissions are off.
+
+The players' browsers connect directly to each other over WebRTC, and the host's browser runs the game. The server only introduces them: it passes along each side's connection details, which include network addresses, and forgets them once delivered. No game data goes through it, and it keeps no record of rooms. Direct connections let everyone in a game see each other's IP address, and the menu says so before anyone starts or joins. Some networks do not allow direct connections. There is no relay to fall back on, so the game says when it could not connect.
 
 ### Letter balls
 

@@ -89,7 +89,7 @@ test("abandoned rooms close, and there is a limit to how many are open", async (
   const first = rooms.create();
   for (let i = 1; i < 200; i++) rooms.create();
   assert.throws(() => rooms.create(), status(503));
-  time = 91_000;
+  time = 601_000;
   rooms.create();
   assert.equal(rooms.rooms.size, 1);
   await assert.rejects(rooms.join(first.code, OFFER), status(404));

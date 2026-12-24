@@ -2,6 +2,8 @@ import { MAX_CREW } from "../game/GameEngine.js";
 import { addressSnapshot, packSnapshot, unpackInput } from "./snapshot.js";
 
 const SNAPSHOT_MS = 1000 / 30;
+// Now and then while paused, so anyone who joins sees the arena.
+const PAUSED_SNAPSHOT_MS = 500;
 // A guest who goes quiet stops thrusting after this long.
 const STALE_MS = 500;
 const FORWARDED = ["shipLost", "levelComplete", "gameOver", "missionComplete"];
@@ -13,8 +15,9 @@ const REQUESTS = new Set(["pause", "resume", "next", "again"]);
 export class HostSession {
   isHost = true;
 
-  constructor({ engine, now = () => performance.now(), onRoster = () => {}, onLeave = () => {}, onRequest = () => {} }) {
-    Object.assign(this, { engine, now, onRoster, onLeave, onRequest });
+  constructor({ engine, now = () => performance.now(), onRoster = () => {}, onRequest = () => {} }) {
+    Object.assign(this, { engine, now, onRoster, onRequest });
+    this.code = null;
     this.guests = [];
     this.flying = false;
     this.epoch = 0;
@@ -53,6 +56,7 @@ export class HostSession {
       ...FORWARDED.map((name) => engine.on(name, (data) => {
         this.flush();
         this.tell({ type: "event", name, data });
+        if (name === "levelComplete") this.cleared = data;
         if (name === "gameOver" || name === "missionComplete") this.flying = false;
       })),
     ];
@@ -65,51 +69,64 @@ export class HostSession {
     };
   }
 
-  /** Why nobody can join right now, or null. */
-  get refusal() {
-    if (this.flying) return "flying";
-    return this.guests.length >= MAX_CREW - 1 ? "full" : null;
+  get full() {
+    return this.guests.length >= MAX_CREW - 1;
   }
 
-  /** Adds a player who connected. Only between games: see `refusal`. */
+  /** The lowest number no guest has. Pilots keep theirs for as long as they stay. */
+  get freePilot() {
+    return Array.from({ length: MAX_CREW }, (_, pilot) => pilot)
+      .find((pilot) => pilot > 0 && !this.guests.some((guest) => guest.pilot === pilot));
+  }
+
+  /** Adds a player who connected. They fly at once if a game is on. */
   addGuest(peer) {
-    const guest = { peer, pilot: 0, input: null, arrived: -Infinity };
+    const guest = { peer, pilot: this.freePilot, input: null, arrived: -Infinity };
     peer.onFast = (data) => this.hear(guest, unpackInput(data));
     peer.onMessage = (message) => {
       if (message.type === "request" && REQUESTS.has(message.action)) this.onRequest(message.action);
     };
     peer.onClose = () => this.dropGuest(guest);
     this.guests.push(guest);
-    this.assignPilots();
+    if (this.flying) this.engine.addPilot(guest.pilot);
     this.shareRoster();
+    // A sector about to start is announced to everyone by tick().
+    if (!this.flying || this.sectorDue) return;
+    this.announceSector(guest);
+    const { gameState } = this.engine;
+    if (gameState === "paused") peer.send({ type: "state", state: "paused" });
+    if (gameState === "levelComplete") peer.send({ type: "event", name: "levelComplete", data: this.cleared });
+    this.hudDue = true;
+  }
+
+  announceSector({ peer, pilot }) {
+    const { engine } = this;
+    peer.send({ type: "sector", epoch: this.epoch, level: engine.level, crew: engine.crewSize, you: pilot, difficulty: engine.gameDifficulty });
   }
 
   dropGuest(guest) {
     if (!this.guests.includes(guest)) return;
     this.guests = this.guests.filter((other) => other !== guest);
     if (this.flying) this.engine.removePilot(guest.pilot);
-    // Numbers close up only between games, since each pilot's ship has one.
-    if (!this.flying) this.assignPilots();
     this.shareRoster();
-    this.onLeave(guest.pilot);
   }
 
-  assignPilots() {
-    this.guests.forEach((guest, i) => {
-      guest.pilot = i + 1;
-    });
-  }
-
-  /** Settles who flies which ship in the next game, and returns the crew's size. */
+  /** Starts a game with whoever is here: how many ships' numbers, and which are free. */
   launch() {
-    this.assignPilots();
     this.flying = true;
-    return this.guests.length + 1;
+    const taken = this.pilots;
+    const crew = Math.max(...taken) + 1;
+    return { crew, absent: Array.from({ length: crew }, (_, pilot) => pilot).filter((pilot) => !taken.includes(pilot)) };
+  }
+
+  get pilots() {
+    return [0, ...this.guests.map(({ pilot }) => pilot)].sort((a, b) => a - b);
   }
 
   shareRoster() {
-    const pilots = [0, ...this.guests.map(({ pilot }) => pilot)];
-    for (const guest of this.guests) guest.peer.send({ type: "roster", pilots, you: guest.pilot });
+    const { pilots, code } = this;
+    const crew = this.engine.crewSize;
+    for (const guest of this.guests) guest.peer.send({ type: "roster", pilots, you: guest.pilot, crew, code });
     this.onRoster(pilots);
   }
 
@@ -147,24 +164,24 @@ export class HostSession {
     const { engine } = this;
     if (!this.flying) return;
     const { gameState } = engine;
-    if (this.sectorDue && gameState === "running") {
+    // A sector can be paused before its first frame.
+    if (this.sectorDue && (gameState === "running" || gameState === "paused")) {
       this.sectorDue = false;
       this.epoch = (this.epoch + 1) & 0xffff;
       this.state = "running";
       this.hudDue = true;
-      for (const { peer, pilot } of this.guests) {
-        peer.send({ type: "sector", epoch: this.epoch, level: engine.level, crew: engine.crewSize, you: pilot, difficulty: engine.gameDifficulty });
-      }
+      for (const guest of this.guests) this.announceSector(guest);
     }
     if (gameState !== this.state && (gameState === "running" || gameState === "paused")) {
       this.tell({ type: "state", state: gameState });
     }
     this.state = gameState;
     const now = this.now();
-    if (this.sectorDue || now - this.lastSnapshot < SNAPSHOT_MS - 4) return;
+    const wait = gameState === "paused" ? PAUSED_SNAPSHOT_MS : SNAPSHOT_MS;
+    if (this.sectorDue || now - this.lastSnapshot < wait - 4) return;
     this.lastSnapshot = now;
     this.flush();
-    if (gameState !== "running") return;
+    if (gameState !== "running" && gameState !== "paused") return;
     const packed = packSnapshot(engine, { epoch: this.epoch, sequence: this.sequence++ });
     for (const { peer, input, arrived } of this.guests) {
       peer.sendFast(addressSnapshot(packed, input ? input.time + now - arrived : NaN));

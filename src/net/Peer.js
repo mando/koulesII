@@ -4,6 +4,7 @@ const GATHER_MS = 2500;
 const CONNECT_MS = 15_000;
 const PING_MS = 1000;
 const SILENCE_MS = 10_000;
+const PATIENT_SILENCE_MS = 30_000;
 // Old arenas are worthless: skip some rather than queue them on a slow line.
 const MAX_QUEUED_BYTES = 64 * 1024;
 
@@ -17,6 +18,8 @@ export class Peer {
     this.fast = this.connection.createDataChannel("fast", { negotiated: true, id: 1, ordered: false, maxRetransmits: 0 });
     this.fast.binaryType = "arraybuffer";
     this.early = [];
+    // Set to allow the other side a longer silence.
+    this.patient = false;
     this.onFast = null;
     this.onClose = null;
     this.sure.onmessage = ({ data }) => this.read(data);
@@ -30,21 +33,18 @@ export class Peer {
     };
     this.opened = new Promise((resolve, reject) => {
       this.fail = reject;
-      const timer = setTimeout(() => this.lose(), CONNECT_MS);
       const check = () => {
         if (this.sure.readyState !== "open" || this.fast.readyState !== "open") return;
-        clearTimeout(timer);
-        this.open = true;
+        clearTimeout(this.timer);
         this.heard = performance.now();
         this.pinger = setInterval(() => {
-          if (performance.now() - this.heard > SILENCE_MS) this.lose();
+          if (performance.now() - this.heard > (this.patient ? PATIENT_SILENCE_MS : SILENCE_MS)) this.lose();
           else this.send({ type: "ping" });
         }, PING_MS);
         resolve();
       };
       this.sure.onopen = check;
       this.fast.onopen = check;
-      this.stopTimer = () => clearTimeout(timer);
     });
     this.opened.catch(() => {});
   }
@@ -84,11 +84,18 @@ export class Peer {
   async answer(offer) {
     await this.connection.setRemoteDescription({ type: "offer", sdp: offer });
     await this.connection.setLocalDescription(await this.connection.createAnswer());
+    this.expect();
     return this.describe();
   }
 
   accept(answer) {
+    this.expect();
     return this.connection.setRemoteDescription({ type: "answer", sdp: answer });
+  }
+
+  /** Both sides know each other now, so they should connect soon or not at all. */
+  expect() {
+    this.timer = setTimeout(() => this.lose(), CONNECT_MS);
   }
 
   /** This side's description once it holds every address found in time. */
@@ -116,7 +123,7 @@ export class Peer {
   close() {
     if (this.over) return;
     this.over = true;
-    this.stopTimer();
+    clearTimeout(this.timer);
     clearInterval(this.pinger);
     this.connection.close();
     this.fail(new Error("Couldn’t connect directly. One of your networks may not allow it; trying another, like a phone hotspot, can help."));

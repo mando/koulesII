@@ -19,6 +19,7 @@ export const layout = `
         <div id="loading" class="loading">Preparing the arena…</div>
         <div id="ui-overlay" class="hud hidden">
           <div><span class="eyebrow">SCORE</span><strong id="score">000000</strong></div>
+          <div id="hud-room" class="keyboard-only hidden"><span class="eyebrow">JOIN CODE</span><button id="copy-code" title="Copy the link to this game"></button></div>
           <div><span class="eyebrow">SECTOR</span><strong id="level">01</strong></div>
           <div><span class="eyebrow">SHIPS</span><strong id="ships">5</strong></div>
           <div><span class="eyebrow">BALLS LEFT</span><strong id="balls-left">4</strong></div>
@@ -38,7 +39,15 @@ export const layout = `
               </div>
               <p id="start-bonus" class="start-bonus hidden" aria-live="polite"></p>
             </div>
-            <button id="resume-game" class="primary-button when-paused">Resume flight <span>↗</span></button>
+            <div id="room-panel" class="hidden">
+              <p>Friends can join any time with the code <strong id="room-code-shown"></strong> or this link.</p>
+              <div class="score-entry">
+                <input id="room-link" type="text" readonly aria-label="Link to this game">
+                <button id="copy-link" type="button" class="secondary-button">Copy link</button>
+              </div>
+              <ol id="room-pilots" class="room-pilots" aria-label="Pilots in this game"></ol>
+            </div>
+            <button id="resume-game" class="primary-button when-paused" data-autofocus>Resume flight <span>↗</span></button>
             <div class="button-row">
               <button id="show-settings" class="secondary-button">Settings</button>
               <button id="show-controls" class="secondary-button">How to play</button>
@@ -49,7 +58,7 @@ export const layout = `
             </div>
             <div class="button-row when-paused">
               <button id="restart-sector" class="secondary-button touch-only">Restart · −1 ship</button>
-              <button class="secondary-button return-menu">Main menu</button>
+              <button id="quit-game" class="secondary-button return-menu">Main menu</button>
             </div>
           </div>
         </section>
@@ -77,7 +86,7 @@ export const layout = `
             <button id="start-crew" class="secondary-button keyboard-only">Two players, one keyboard</button>
             <div id="online-options">
               <p class="online-notice">Online, your browsers connect directly to each other. That lets everyone in the room see each other’s IP address, so play with people you know.</p>
-              <button id="host-room" class="secondary-button">Host an online room</button>
+              <button id="host-room" class="secondary-button">Start an online game</button>
               <form id="join-form" class="score-entry">
                 <input id="room-code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="Room code" aria-label="Room code or link">
                 <button id="join-room" class="secondary-button">Join</button>
@@ -89,15 +98,9 @@ export const layout = `
         </section>
         <section id="room-menu" class="menu hidden" aria-labelledby="room-title">
           <div class="panel">
-            <h2 id="room-title">Room</h2>
-            <div id="room-invite" class="score-entry">
-              <input id="room-link" type="text" readonly aria-label="Link to this room">
-              <button id="copy-link" type="button" class="secondary-button">Copy link</button>
-            </div>
-            <ol id="room-pilots" class="room-pilots" aria-label="Pilots in this room"></ol>
-            <p id="room-status" role="status"></p>
-            <button id="launch-room" class="primary-button" data-autofocus>Launch mission <span>↗</span></button>
-            <button id="leave-room" class="secondary-button">Leave room</button>
+            <h2 id="room-title">You’re in.</h2>
+            <p role="status">The last game is over. You’ll fly when the next one starts.</p>
+            <button id="leave-room" class="secondary-button">Leave</button>
           </div>
         </section>
         <section id="scores-menu" class="menu hidden" aria-labelledby="scores-title">
@@ -121,7 +124,7 @@ export const layout = `
             </tbody></table>
             <p class="manual-notes keyboard-only"><kbd>Esc</kbd> Pause / resume &nbsp; <kbd>R</kbd> Restart sector* &nbsp; <kbd>?</kbd> Debug stats<br><small>*Costs one ship. With two players, restart from the pause menu.</small></p>
             <p class="manual-notes keyboard-only"><strong>Two players</strong> share one keyboard, one score, and ten ships. Expect more balls. A wrecked pilot flies again while a spare ship is left.</p>
-            <p class="manual-notes"><strong>Online</strong>, up to five fly together, each on their own device, with five ships for each pilot. The host picks the sector and difficulty. Anyone can pause, resume, or start the next sector.</p>
+            <p class="manual-notes"><strong>Online</strong>, up to five fly together, each on their own device, sharing one supply of ships. Friends can join a game at any time and bring five more ships; the next sector grows to match. The host picks the starting sector and difficulty. Anyone can pause, resume, or start the next sector.</p>
             <p class="manual-notes">Balls: 5 / 10 points at a wall, 10 / 20 in a hole, 1 per bump. Bumps stop paying after 150 points a sector. A cleared sector pays 100 + 20 per ship left, then returns two ships for each pilot, up to five each. Each ship is shielded until it thrusts. Lose them all and the game is over. Starting at a later sector pays a bonus once you clear it. Black holes pull ships and balls that come close and absorb them on contact.</p>
             <p class="manual-notes">New threats arrive with a transmission: holes (sector 7), heavy balls (14), magnetic holes (21), spit (32), thieves (42), inspectors (71), lunatics (82), and the Applepolisher (100). Reinforcements appear in warning rings after the countdown.</p>
             <button class="secondary-button back-to-menu">← Back</button>

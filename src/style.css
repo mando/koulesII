@@ -520,8 +520,24 @@ h2 {
 .panel #together-status:empty {
   display: none;
 }
+#copy-code {
+  padding: 0;
+  border: 0;
+  background: none;
+  display: block;
+  color: #dcebf6;
+  font-size: 22px;
+  font-weight: 400;
+  margin-top: 5px;
+  text-shadow: 0 2px 4px #000;
+  color: #a0dce4;
+  pointer-events: auto;
+}
+#copy-code:hover {
+  color: #e4f5fa;
+}
 .room-pilots {
-  margin: 16px 0;
+  margin: 12px 0;
   padding: 0;
   list-style: none;
   font-size: 12px;

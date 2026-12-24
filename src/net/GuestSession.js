@@ -13,35 +13,46 @@ const isWhole = (value, min, max) => Number.isInteger(value) && value >= min && 
 export class GuestSession {
   isHost = false;
 
-  constructor({ peer, inputManager, audioManager, now, onRoster = () => {}, onRefused = () => {}, onSector = () => {}, onState = () => {}, onLeave = () => {} }) {
+  constructor({ peer, inputManager, audioManager, now, onRoster = () => {}, onRefused = () => {}, onSector = () => {}, onState = () => {}, onAway = () => {}, onLeave = () => {} }) {
     this.peer = peer;
     this.audio = audioManager;
-    Object.assign(this, { onRoster, onRefused, onSector, onState });
+    Object.assign(this, { onRoster, onRefused, onSector, onState, onAway });
     this.engine = new Replica(inputManager, { now, send: (input) => peer.sendFast(packInput(input)) });
     peer.onFast = (data) => {
       const snapshot = unpackSnapshot(data);
       if (snapshot) this.engine.receive(snapshot);
     };
-    peer.onMessage = (message) => this.hear(message);
     peer.onClose = onLeave;
+  }
+
+  /** Starts listening, once the page is ready to show a game that may be under way. */
+  start() {
+    this.peer.onMessage = (message) => this.hear(message);
   }
 
   hear(message) {
     const { engine } = this;
     if (message.type === "roster") {
-      if (Array.isArray(message.pilots)) this.onRoster(message.pilots.filter((pilot) => isWhole(pilot, 0, MAX_CREW - 1)), message.you);
+      if (!Array.isArray(message.pilots)) return;
+      if (isWhole(message.crew, 1, MAX_CREW)) engine.setCrew(message.crew);
+      this.onRoster(message.pilots.filter((pilot) => isWhole(pilot, 0, MAX_CREW - 1)), message.you, message.code);
     } else if (message.type === "refused") {
       this.onRefused(message.reason);
     } else if (message.type === "sector") {
       if (!isWhole(message.level, 1, FINAL_SECTOR) || !isWhole(message.crew, 1, MAX_CREW) || !isWhole(message.you, 1, MAX_CREW - 1) ||
         !Object.hasOwn(DIFFICULTIES, message.difficulty)) return;
       engine.begin(message);
+      this.peer.patient = false;
       this.onSector();
     } else if (message.type === "state") {
       if (message.state !== "running" && message.state !== "paused") return;
       if (engine.gameState !== "running" && engine.gameState !== "paused") return;
       engine.gameState = message.state;
+      // A paused host may be in another app, where browsers go quiet.
+      this.peer.patient = message.state === "paused";
       this.onState(message.state);
+    } else if (message.type === "away") {
+      this.onAway();
     } else if (message.type === "hud") {
       const { hud } = message;
       Object.assign(engine, { score: hud.score, ships: hud.ships });

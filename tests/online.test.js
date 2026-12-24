@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { GameEngine, STARTING_SHIPS } from "../src/game/GameEngine.js";
+import { getSectorPlan } from "../src/game/progression.js";
 import { HostSession } from "../src/net/HostSession.js";
 import { GuestSession } from "../src/net/GuestSession.js";
 import { addressSnapshot, packInput, packSnapshot, unpackInput, unpackSnapshot } from "../src/net/snapshot.js";
@@ -42,20 +43,25 @@ function makeClock() {
 
 function room({ guests = 1, network, sector = 1, seed = 42 } = {}) {
   const clock = makeClock();
-  const held = Array.from({ length: guests + 1 }, () => ({}));
+  const held = Array.from({ length: 8 }, () => ({}));
   const inputFor = (i) => ({ resetKeys() {}, getControls: () => held[i], consumeReversePresses: () => 0 });
   const engine = new GameEngine(inputFor(0), { playSound() {} }, numbers(seed));
-  const log = { requests: [], left: [], rosters: [], heard: [], ended: 0 };
+  const log = { requests: [], rosters: [], heard: [], ended: 0 };
   const host = new HostSession({ engine, now: () => clock.time,
-    onRequest: (action) => log.requests.push(action), onLeave: (pilot) => log.left.push(pilot), onRoster: (pilots) => log.rosters.push(pilots) });
-  const crew = Array.from({ length: guests }, (_, i) => {
+    onRequest: (action) => log.requests.push(action), onRoster: (pilots) => log.rosters.push(pilots) });
+  const crew = [];
+  const join = () => {
+    const i = crew.length;
     const [near, far] = link(clock, { ...network, seed: 5 + i });
     // A guest's clock has nothing to do with the host's.
     const guest = new GuestSession({ peer: far, inputManager: inputFor(i + 1), now: () => clock.time + 5e6 * (i + 1),
       audioManager: { playSound: (name) => log.heard.push(name) }, onLeave: () => { log.ended++; } });
+    guest.start();
     host.addGuest(near);
+    crew.push(guest);
     return guest;
-  });
+  };
+  for (let i = 0; i < guests; i++) join();
   const frame = (ms = 1000 / 60) => {
     clock.advance(ms);
     engine.update(ms / 1000);
@@ -63,8 +69,8 @@ function room({ guests = 1, network, sector = 1, seed = 42 } = {}) {
     for (const guest of crew) guest.engine.update(ms / 1000);
   };
   const run = (seconds, each = () => {}) => { for (let i = 0; i < seconds * 60; i++) { each(i); frame(); } };
-  const launch = () => { engine.startGame({ crew: host.launch(), sector }); };
-  return { clock, engine, host, crew, held, log, frame, run, launch };
+  const launch = () => { engine.startGame({ ...host.launch(), sector }); };
+  return { clock, engine, host, crew, held, log, join, frame, run, launch };
 }
 
 /** Leaves the ships and one far ball, and stops arrivals. */
@@ -165,7 +171,7 @@ test("a full sector plays the same story on both sides", () => {
   game.launch();
   const steer = numbers(77);
   game.run(60, (i) => {
-    if (i % 25 === 0) game.held.forEach((_, pilot) => { game.held[pilot] = [{ up: true }, { down: true }, { left: true }, { right: true }, {}][Math.floor(steer() * 5)]; });
+    if (i % 25 === 0) game.held.slice(0, 2).forEach((_, pilot) => { game.held[pilot] = [{ up: true }, { down: true }, { left: true }, { right: true }, {}][Math.floor(steer() * 5)]; });
   });
   assert.ok(events.host.length > 3);
   assert.deepEqual(events.guest, JSON.parse(JSON.stringify(events.host)));
@@ -225,21 +231,19 @@ test("sector changes, pauses, and requests reach the other side", () => {
   assert.deepEqual(guest.engine.objects.map((obj) => obj.id).sort(), game.engine.objects.map((obj) => obj.id).sort());
 });
 
-test("a guest who leaves takes only their ship, and the next game renumbers the crew", () => {
+test("a guest who leaves takes only their ship, and everyone else keeps their number", () => {
   const game = room({ guests: 2 });
   game.launch();
   quiet(game);
   game.run(0.2);
-  assert.equal(game.host.refusal, "flying");
   assert.equal(game.engine.ships, STARTING_SHIPS * 3);
   game.crew[0].close();
   game.run(0.1);
-  assert.deepEqual(game.log.left, [1]);
+  assert.deepEqual(game.log.rosters.at(-1), [0, 2]);
   assert.deepEqual(game.engine.pilots, [0, 2]);
   assert.deepEqual(game.engine.objects.filter((obj) => obj.type === "rocket").map((ship) => ship.pilot), [0, 2]);
-  assert.equal(game.engine.ships, STARTING_SHIPS * 3);
+  assert.equal(game.engine.ships, STARTING_SHIPS * 2, "no more ships than two pilots can hold");
   assert.equal(game.engine.gameState, "running");
-  // The one who stayed still flies their own ship, now and in the next sector.
   game.held[2] = { right: true };
   game.run(0.2);
   assert.ok(game.engine.fleet[2].thrusting);
@@ -247,14 +251,111 @@ test("a guest who leaves takes only their ship, and the next game renumbers the 
   game.run(0.1);
   game.engine.nextLevel();
   assert.deepEqual(game.engine.fleet.flatMap((ship) => ship?.live ? [ship.pilot] : []), [0, 2]);
+  // The next game too, and a new friend takes the free number.
   game.engine.ships = 1;
   game.engine.fleet.forEach((ship) => ship && game.engine.destroyObject(ship, "wall"));
   game.run(0.1);
-  assert.equal(game.host.refusal, null);
   game.launch();
   game.run(0.1);
-  assert.equal(game.engine.crewSize, 2);
-  assert.equal(game.crew[1].engine.me, 1);
+  assert.deepEqual(game.engine.pilots, [0, 2]);
+  assert.equal(game.engine.ships, STARTING_SHIPS * 2);
+  assert.equal(game.crew[1].engine.me, 2);
+  game.join();
+  game.run(0.1);
+  assert.equal(game.crew[2].engine.me, 1);
+  assert.deepEqual(game.engine.pilots, [0, 1, 2]);
+});
+
+test("a friend can drop into a game started alone, land in a ring, and fly", () => {
+  const game = room({ guests: 1, network: { delay: 40, jitter: 20 } });
+  game.crew[0].close();
+  game.run(0.2);
+  game.launch();
+  assert.deepEqual([game.engine.crewSize, game.engine.ships], [1, 5]);
+  quiet(game);
+  game.run(1);
+  const mine = game.engine.fleet[0];
+  const guest = game.join();
+  game.run(0.3);
+  assert.equal(game.engine.ships, 10);
+  assert.equal(game.engine.fleet[0], mine, "the host's ship is untouched");
+  assert.deepEqual([guest.engine.gameState, guest.engine.me, guest.engine.crewSize], ["running", 1, 2]);
+  assert.deepEqual(guest.engine.pendingSpawns.map(({ type, pilot }) => [type, pilot]), [["rocket", 1]]);
+  game.run(2);
+  assert.ok(game.engine.fleet[1].live && guest.engine.fleet[1].live);
+  game.held[2] = { left: true };
+  game.run(0.3);
+  assert.ok(game.engine.fleet[1].thrusting && guest.engine.fleet[1].thrusting);
+  // The next sector meets two pilots with a crew's crowd.
+  game.engine.balls.forEach((ball) => { ball.live = false; });
+  game.run(0.1);
+  game.engine.nextLevel();
+  assert.equal(game.engine.sectorPlan.initialSmall, getSectorPlan(2, 2).initialSmall);
+});
+
+test("a friend can join a game paused before its first frame", () => {
+  const game = room({ guests: 1 });
+  game.crew[0].close();
+  game.run(0.1);
+  game.launch();
+  game.engine.pause();
+  const guest = game.join();
+  game.run(1);
+  assert.equal(guest.engine.gameState, "paused");
+  assert.equal(guest.engine.objects.length, game.engine.objects.length);
+  game.engine.resume();
+  game.run(2.3);
+  assert.ok(guest.engine.fleet[1].live);
+});
+
+test("others see a pilot who joins later", () => {
+  const game = room({ guests: 1 });
+  game.launch();
+  quiet(game);
+  game.run(0.2);
+  game.join();
+  game.run(2.3);
+  for (const guest of game.crew) assert.ok(guest.engine.fleet[2]?.live);
+  game.held[2] = { down: true };
+  game.run(0.2);
+  assert.ok(game.crew[0].engine.fleet[2].thrusting);
+  assert.equal(game.crew[0].engine.crewSize, 3);
+});
+
+test("joining works while paused, between sectors, and after a game over", () => {
+  const game = room({ guests: 1 });
+  game.launch();
+  quiet(game);
+  game.run(0.2);
+  game.engine.pause();
+  const second = game.join();
+  game.run(1);
+  assert.equal(second.engine.gameState, "paused");
+  assert.equal(second.engine.objects.length, game.engine.objects.length, "the paused arena shows");
+  game.engine.resume();
+  game.run(2.3);
+  assert.ok(second.engine.fleet[2].live);
+  game.engine.balls.forEach((ball) => { ball.live = false; });
+  game.run(0.1);
+  assert.equal(game.engine.gameState, "levelComplete");
+  const third = game.join();
+  game.run(0.1);
+  assert.equal(third.engine.gameState, "levelComplete");
+  game.engine.nextLevel();
+  game.run(0.1);
+  assert.ok(third.engine.fleet[3].live);
+  game.engine.ships = 1;
+  game.engine.fleet.forEach((ship) => game.engine.destroyObject(ship, "wall"));
+  game.run(0.1);
+  assert.equal(game.engine.gameState, "gameOver");
+  const fourth = game.join();
+  game.run(0.1);
+  assert.equal(fourth.engine.gameState, "menu", "waits for the next game");
+  assert.ok(game.host.full);
+  game.launch();
+  game.run(0.1);
+  assert.ok(fourth.engine.fleet[4].live);
+  assert.equal(game.engine.ships, 25);
 });
 
 test("a pilot sitting out gets the ship of one who leaves", () => {

@@ -1296,8 +1296,6 @@ test("the background bends around holes, ripples on explosions, freezes on pause
     window.koulesGame.gameEngine.gameState = "running";
     window.koulesGame.view.createExplosion({ x: 480, y: 100, color: 0xffffff });
   });
-  await page.waitForTimeout(150);
-  const still = await read();
-  expect(still.ripples).toEqual([]);
-  expect(still.time).toBe(frozen.time);
+  await expect.poll(async () => (await read()).ripples).toEqual([]);
+  expect((await read()).time).toBe(frozen.time);
 });

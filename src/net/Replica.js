@@ -81,6 +81,12 @@ export class Replica extends GameEngine {
     this.gameState = "running";
   }
 
+  /** Makes room for a pilot who joined during a sector. */
+  setCrew(crew) {
+    this.crewSize = crew;
+    this.predictor.crewSize = crew;
+  }
+
   receive(snapshot) {
     if (snapshot.epoch !== this.epoch || snapshot.sequence <= this.sequence) return;
     this.sequence = snapshot.sequence;
@@ -88,6 +94,13 @@ export class Replica extends GameEngine {
   }
 
   update(seconds) {
+    if (this.gameState === "paused" && this.incoming) {
+      this.predictor.load(this.incoming);
+      this.pendingSpawns = this.incoming.spawns;
+      this.incoming = null;
+      this.offsets.clear();
+      this.show(0);
+    }
     if (this.gameState !== "running") return;
     const now = this.now();
     this.readControls(now, seconds);

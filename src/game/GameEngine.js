@@ -246,15 +246,16 @@ export class GameEngine {
     this.physics = physicsFor(this.tuning);
   }
 
-  startGame({ difficulty = this.difficulty, sector = 1, crew = 1 } = {}) {
+  startGame({ difficulty = this.difficulty, sector = 1, crew = 1, absent = [] } = {}) {
     this.crewSize = Math.min(Math.max(Math.trunc(crew) || 1, 1), MAX_CREW);
     this.setDifficulty(difficulty);
     this.applyDifficulty();
     // The original's menu could start any sector up to the furthest reached.
     this.level = Number.isInteger(sector) ? Math.min(Math.max(sector, 1), FINAL_SECTOR) : 1;
-    this.absent.clear();
+    // Online, a pilot's number can be free while a later one is taken.
+    this.absent = new Set(absent);
     this.score = 0;
-    this.ships = STARTING_SHIPS * this.crewSize;
+    this.ships = STARTING_SHIPS * this.pilots.length;
     // Paid when the first sector is cleared, to make up for those skipped.
     this.startBonus = getStartBonus(this.level);
     this.initLevel();
@@ -979,7 +980,8 @@ export class GameEngine {
   }
 
   /** Takes a pilot who left out of the game. Their ship goes at no cost, and a
-   * pilot who was sitting out gets it. The crew keeps the ships it has.
+   * pilot who was sitting out gets it. The crew keeps the ships it has, up to
+   * the most a crew its size can hold.
    */
   removePilot(pilot) {
     if (!this.pilots.includes(pilot)) return;
@@ -994,6 +996,20 @@ export class GameEngine {
         !this.pendingSpawns.some((spawn) => spawn.type === "rocket" && spawn.pilot === other));
       if (waiting !== undefined && this.ships > this.shipsInPlay) this.queueShipArrival(waiting);
     }
+    this.ships = Math.min(this.ships, MAX_SHIPS * this.pilots.length);
+    this.notify();
+  }
+
+  /** Brings a pilot into the game at any time, with ships for the crew to share.
+   * They land through a warning ring; the next sector is sized for everyone.
+   */
+  addPilot(pilot) {
+    if (this.pilots.includes(pilot) || pilot >= MAX_CREW) return;
+    for (let number = this.crewSize; number < pilot; number++) this.absent.add(number);
+    this.crewSize = Math.max(this.crewSize, pilot + 1);
+    this.absent.delete(pilot);
+    this.ships = Math.min(this.ships + STARTING_SHIPS, MAX_SHIPS * this.pilots.length);
+    if (this.gameState === "running" || this.gameState === "paused") this.queueShipArrival(pilot);
     this.notify();
   }
 

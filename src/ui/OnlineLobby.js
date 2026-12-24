@@ -5,12 +5,15 @@ import { Peer } from "../net/Peer.js";
 import { answerGuest, closeRoom, createRoom, joinRoom, waitForGuests } from "../net/roomApi.js";
 
 const $ = (id) => document.getElementById(id);
+const spaced = (code) => `${code.slice(0, 3)} ${code.slice(3)}`;
 const PILOT_NAMES = ["blue", "red", "green", "yellow", "violet"];
 export const pilotName = (pilot) => `Pilot ${pilot + 1} (${PILOT_NAMES[pilot]})`;
-const REFUSALS = { full: "That room is full.", flying: "They’re already flying. Try again after their game." };
+const REFUSALS = { full: "That game is full." };
+// How long to keep knocking when the host does not answer.
+const KNOCK_MS = 3 * 60_000;
 
-/** The menus for opening, joining, and waiting in an online room. Nothing is
- * sent, and no address is shared, until the player hosts or joins.
+/** Starting, joining, and sharing online games. Nothing is sent, and no
+ * address is shared, until the player starts or joins one.
  */
 export class OnlineLobby {
   constructor(game) {
@@ -29,7 +32,11 @@ export class OnlineLobby {
       this.join($("room-code").value);
     }, options);
     $("copy-link").addEventListener("click", () => this.copyLink(), options);
-    $("launch-room").addEventListener("click", () => game.launchOnline(), options);
+    $("copy-code").addEventListener("click", () => {
+      // Otherwise Space, the brake, would press it again.
+      $("copy-code").blur();
+      this.copyLink();
+    }, options);
     $("leave-room").addEventListener("click", () => game.leaveOnline(), options);
     window.addEventListener("hashchange", () => this.openInvitation(), options);
     window.addEventListener("pagehide", () => this.leave(), options);
@@ -49,7 +56,7 @@ export class OnlineLobby {
     this.game.story.cancel();
     this.game.gameEngine.gameState = "menu";
     $("room-code").value = readCode(hash);
-    this.open($("room-code").value ? "You’re invited. Join when you’re ready." : "That invitation link is incomplete. Ask for the room code.");
+    this.open($("room-code").value ? "You’re invited. Join when you’re ready." : "That invitation link is incomplete. Ask for the code.");
     $("join-room").focus();
     return true;
   }
@@ -71,7 +78,7 @@ export class OnlineLobby {
   async host() {
     const signal = this.begin();
     this.busy(true);
-    this.say("Opening a room…");
+    this.say("Starting a game…");
     try {
       const room = await createRoom(signal);
       if (signal.aborted) {
@@ -81,13 +88,13 @@ export class OnlineLobby {
       this.session = new HostSession({
         engine: this.game.gameEngine,
         onRoster: (pilots) => this.showRoster(pilots, 0),
-        onLeave: (pilot) => this.game.pilotLeft(pilot),
         onRequest: (action) => this.game.handleRequest(action),
       });
       this.game.online = this.session;
-      this.showRoom(room);
+      this.openRoom(room);
       this.showRoster([0], 0);
-      this.game.menuSystem.show("room-menu");
+      this.game.launchOnline();
+      this.game.notify(`Friends can join with code ${spaced(room.code)}`);
       this.greet(this.session, signal);
     } catch (error) {
       if (!signal.aborted) this.say(error.message);
@@ -96,13 +103,24 @@ export class OnlineLobby {
     }
   }
 
-  showRoom(room) {
+  openRoom(room) {
     this.room = room;
-    $("room-link").value = `${window.location.origin}${window.location.pathname}#room=${room.code}`;
-    $("room-title").textContent = `Room ${room.code.slice(0, 3)} ${room.code.slice(3)}`;
+    this.session.code = room.code;
+    this.showCode(room.code);
   }
 
-  /** Answers the door for as long as the room is open. */
+  showCode(code) {
+    $("room-link").value = `${window.location.origin}${window.location.pathname}#room=${code}`;
+    $("room-code-shown").textContent = spaced(code);
+    $("copy-code").textContent = spaced(code);
+  }
+
+  /** Shows the invitation in the pause menu and beside the score while online. */
+  showInvitation(shown) {
+    for (const id of ["room-panel", "hud-room"]) $(id).classList.toggle("hidden", !shown);
+  }
+
+  /** Answers the door for as long as the game is open. */
   async greet(session, signal) {
     while (!signal.aborted) {
       try {
@@ -115,7 +133,10 @@ export class OnlineLobby {
         if (error.status === 404 && !signal.aborted) {
           const room = await createRoom(signal).catch(() => null);
           if (room && signal.aborted) closeRoom(room);
-          else if (room) this.showRoom(room);
+          else if (room) {
+            this.openRoom(room);
+            session.shareRoster();
+          }
         }
       }
     }
@@ -123,8 +144,8 @@ export class OnlineLobby {
 
   async welcome(session, { id, offer }, signal) {
     const { room } = this;
-    if (session.refusal) {
-      answerGuest(room, id, { refused: session.refusal }).catch(() => {});
+    if (session.full) {
+      answerGuest(room, id, { refused: "full" }).catch(() => {});
       return;
     }
     const peer = new Peer();
@@ -132,40 +153,54 @@ export class OnlineLobby {
     try {
       await answerGuest(room, id, { answer: await peer.answer(offer) });
       await peer.opened;
-      // Things may have changed while they were connecting.
-      if (session.refusal) {
-        peer.send({ type: "refused", reason: session.refusal });
+      // Someone else may have taken the last place while they were connecting.
+      if (session.full) {
+        peer.send({ type: "refused", reason: "full" });
         setTimeout(() => peer.close(), 1000);
       } else session.addGuest(peer);
     } catch {
       peer.close();
+      if (!signal.aborted) this.game.notify("Someone tried to join, but your networks wouldn’t connect directly.");
     }
   }
 
   async join(text) {
     const code = readCode(text);
     if (!code) {
-      this.say("Type the six-letter room code, or paste the link.");
+      this.say("Type the six-letter code, or paste the link.");
       $("room-code").focus();
       return;
     }
     const signal = this.begin();
     this.busy(true);
-    this.say("Finding the room…");
-    const peer = new Peer();
-    signal.addEventListener("abort", () => peer.close(), { once: true });
+    this.say("Finding the game…");
     try {
-      const { answer, refused } = await joinRoom(code, await peer.offer(), signal);
-      if (refused) throw new Error(REFUSALS[refused] ?? "The host turned you away.");
-      this.say("Connecting…");
-      await peer.accept(answer);
-      await peer.opened;
-      this.enter(peer, code);
+      this.enter(await this.knock(code, signal), code);
     } catch (error) {
-      peer.close();
       if (!signal.aborted) this.say(error.message);
     } finally {
       this.busy(false);
+    }
+  }
+
+  /** Connects to the host, trying again while they are away from the game. */
+  async knock(code, signal) {
+    const giveUp = performance.now() + KNOCK_MS;
+    while (true) {
+      const peer = new Peer();
+      signal.addEventListener("abort", () => peer.close(), { once: true });
+      try {
+        const { answer, refused } = await joinRoom(code, await peer.offer(), signal);
+        if (refused) throw new Error(REFUSALS[refused] ?? "The host turned you away.");
+        this.say("Connecting…");
+        await peer.accept(answer);
+        await peer.opened;
+        return peer;
+      } catch (error) {
+        peer.close();
+        if (error.status !== 504 || signal.aborted || performance.now() > giveUp) throw error;
+        this.say("The host is away from the game. Still trying…");
+      }
     }
   }
 
@@ -173,19 +208,28 @@ export class OnlineLobby {
     const { game } = this;
     this.session = new GuestSession({
       peer, inputManager: game.inputManager, audioManager: game.audioManager,
-      onRoster: (pilots, you) => this.showRoster(pilots, you),
+      onRoster: (pilots, you, current) => {
+        // The code changes if the service had to start over.
+        if (readCode(current)) this.showCode(readCode(current));
+        this.showRoster(pilots, you);
+      },
       onRefused: (reason) => game.leaveOnline(REFUSALS[reason] ?? "The host turned you away."),
       onSector: () => game.enterOnlineSector(),
       onState: (state) => game.showOnlineState(state),
+      onAway: () => game.notify("The host is away. The game can go on when they’re back."),
       onLeave: () => game.leaveOnline("You lost the connection to the host."),
     });
     game.joinOnline(this.session);
-    $("room-title").textContent = `Room ${code.slice(0, 3)} ${code.slice(3)}`;
+    this.showCode(code);
+    this.showInvitation(true);
+    // A game under way replaces this at once.
     game.menuSystem.show("room-menu");
+    this.session.start();
   }
 
   showRoster(pilots, you) {
-    const { isHost } = this.session;
+    const before = this.pilots;
+    this.pilots = pilots;
     $("room-pilots").replaceChildren(...pilots.map((pilot) => {
       const row = document.createElement("li");
       row.className = `pilot-${pilot + 1}`;
@@ -193,25 +237,28 @@ export class OnlineLobby {
       row.textContent = pilotName(pilot) + (notes.length ? ` · ${notes.join(", ")}` : "");
       return row;
     }));
-    $("room-invite").classList.toggle("hidden", !isHost);
-    $("launch-room").classList.toggle("hidden", !isHost);
-    $("launch-room").disabled = pilots.length < 2;
-    $("room-status").textContent = !isHost ? "Waiting for the host to launch." :
-      pilots.length < 2 ? "Send a friend the link or the code. Up to five can fly." : "Launch when everyone is here.";
+    this.showInvitation(true);
+    if (!before) return;
+    const joined = pilots.find((pilot) => !before.includes(pilot));
+    const left = before.find((pilot) => !pilots.includes(pilot));
+    if (joined !== undefined) this.game.notify(`${pilotName(joined)} joined`);
+    else if (left !== undefined) this.game.notify(`${pilotName(left)} left`);
   }
 
   async copyLink() {
     const link = $("room-link");
     try {
       await navigator.clipboard.writeText(link.value);
-      $("room-status").textContent = "Link copied.";
+      this.game.notify("Link copied");
     } catch {
+      // Without permission to copy, select it where it can be seen.
+      this.game.pauseGame();
       link.select();
-      $("room-status").textContent = "Copy the selected link.";
+      this.game.notify("Copy the selected link");
     }
   }
 
-  /** Closes the room or the connection, or stops trying to make one. */
+  /** Ends the game for others if this is the host, or leaves it, or stops trying to join. */
   leave() {
     this.attempt?.abort();
     this.attempt = null;
@@ -219,6 +266,8 @@ export class OnlineLobby {
     this.room = null;
     this.session?.close();
     this.session = null;
+    this.pilots = null;
+    this.showInvitation(false);
   }
 
   destroy() {

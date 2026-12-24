@@ -5,8 +5,9 @@ import { HttpError } from "./http.js";
 const MAX_ROOMS = 200;
 const MAX_WAITING = 8;
 const MAX_SDP = 8000;
-// A room lasts while its host keeps asking who is at the door.
-const ROOM_SECONDS = 90;
+// A room lasts while its host keeps asking who is at the door. Phones go quiet
+// while the host is in another app, often to send someone the link.
+const ROOM_SECONDS = 600;
 
 const isSdp = (value) => typeof value === "string" && value.length <= MAX_SDP && value.startsWith("v=0");
 
@@ -54,7 +55,7 @@ export class Rooms {
   answer(code, key, id, { answer, refused }) {
     const guest = this.ownRoom(code, key).guests.get(id);
     if (!guest) throw new HttpError(404, "That player left.");
-    if (refused === "full" || refused === "flying") guest.reply({ refused });
+    if (refused === "full") guest.reply({ refused });
     else if (isSdp(answer)) guest.reply({ answer });
     else throw new HttpError(400, "Not a valid answer.");
     return { sent: true };

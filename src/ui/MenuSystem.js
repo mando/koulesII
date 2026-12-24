@@ -17,6 +17,7 @@ export class MenuSystem {
     restart.disabled = !this.game.gameEngine.canRestart;
     restart.classList.toggle("touch-only", this.game.gameEngine.crewSize === 1);
     restart.classList.toggle("hidden", this.game.online?.isHost === false);
+    document.getElementById("quit-game").textContent = this.game.online ? "Leave game" : "Main menu";
     // The opening would stop the game for everyone.
     document.getElementById("replay-opening").classList.toggle("hidden", Boolean(this.game.online));
     document.getElementById("ui-overlay").classList.add("hidden");
