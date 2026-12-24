@@ -10,6 +10,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Touch controls for phones and tablets. Drag anywhere to fly: the ship faces the way you drag, at any angle, and thrusts until you let go. A second finger or the **Brake** button brakes, and a **Pause** button opens the menu, which can also restart the sector for one ship.
 - Full-screen layouts for touch screens. At the start of each sector the arena takes the screen’s shape, tall when upright and wide on its side, so ships and Koules are as large as they can be. On small screens it also gives up as much as 30% of its area. Object sizes, speeds, and rules are the same, and other screens keep the 960 × 720 arena. Text and buttons are larger, and the sound controls stay reachable from the menu.
 
+### Changed
+- A simpler launch screen: the sector picker, **Launch mission**, **Settings**, and **How to play**. Steering, difficulty, and transmissions moved to **Settings**, and the browser now remembers them. Pausing now shows **Resume flight** and **Main menu** in place of the launch controls.
+
 ## [2026-12-22]
 
 ### Added

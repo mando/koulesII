@@ -59,7 +59,7 @@ export class KoulesGame {
       this.renderSoundtrackPicker();
       this.applyAudioSettings();
       this.setupEvents();
-      this.setControlMode(checkedChoice("control-mode"));
+      this.applyFlightSettings();
       this.gameEngine.initLevel();
       this.view.sync(this.gameEngine, 0, false);
       $("loading").classList.add("hidden");
@@ -91,9 +91,16 @@ export class KoulesGame {
     listen($("start-sector-input"), "keydown", (event) => {
       if (event.key === "Enter") this.startGame(this.chosenSector());
     });
-    listen($("control-mode"), "change", (event) => this.setControlMode(event.target.value));
+    listen($("control-mode"), "change", (event) => {
+      this.setControlMode(event.target.value);
+      this.saveSettings({ controlMode: this.gameEngine.controlMode });
+    });
     // Like the original menu, a new setting applies from the next sector start.
-    listen($("difficulty"), "change", (event) => this.gameEngine.setDifficulty(event.target.value));
+    listen($("difficulty"), "change", (event) => {
+      this.gameEngine.setDifficulty(event.target.value);
+      this.saveSettings({ difficulty: this.gameEngine.difficulty });
+    });
+    listen($("show-stories"), "change", (event) => this.saveSettings({ stories: event.target.checked }));
     listen($("play-again"), "click", () => this.startGame(1));
     listen($("resume-game"), "click", () => this.resumeGame());
     listen($("pause-game"), "click", () => this.pauseGame());
@@ -101,9 +108,11 @@ export class KoulesGame {
       this.resumeGame();
       this.restartSector();
     });
+    listen($("show-settings"), "click", () => this.menuSystem.show("settings-menu"));
     listen($("show-controls"), "click", () => this.menuSystem.show("controls-menu"));
     listen($("replay-opening"), "click", () => this.showOpening());
-    listen($("back-to-menu"), "click", () => this.menuSystem.show("main-menu"));
+    document.querySelectorAll(".back-to-menu").forEach((button) =>
+      listen(button, "click", () => this.menuSystem.show("main-menu")));
     listen($("fly-again"), "click", () => this.flyAgain());
     listen($("next-level"), "click", () => {
       this.gameEngine.nextLevel();
@@ -205,10 +214,11 @@ export class KoulesGame {
       this.story.handleKey(event);
       return;
     }
-    if (event.repeat || event.target.closest?.("select, input, textarea")) return;
+    // Lists and typing keep their keys; radio buttons and checkboxes have no use for these.
+    if (event.repeat || event.target.closest?.("select, textarea, input:not([type=radio], [type=checkbox])")) return;
     if (event.key === "Escape") {
       event.preventDefault();
-      if (this.menuSystem.currentMenu === "controls-menu") this.menuSystem.show("main-menu");
+      if (["controls-menu", "settings-menu"].includes(this.menuSystem.currentMenu)) this.menuSystem.show("main-menu");
       else if (this.gameEngine.gameState === "running") this.pauseGame();
       else if (this.gameEngine.gameState === "paused") this.resumeGame();
     } else if (event.key === "?") {
@@ -393,9 +403,21 @@ export class KoulesGame {
     $("toggle-music").setAttribute("aria-pressed", String(!music));
   }
 
-  changeAudio(change) {
+  applyFlightSettings() {
+    const { controlMode, difficulty, stories } = this.settings;
+    this.setControlMode(controlMode);
+    checkChoice("difficulty", difficulty);
+    this.gameEngine.setDifficulty(difficulty);
+    $("show-stories").checked = stories;
+  }
+
+  saveSettings(change) {
     this.settings = { ...this.settings, ...change };
     writeSettings(this.storage, this.settings);
+  }
+
+  changeAudio(change) {
+    this.saveSettings(change);
     this.applyAudioSettings();
     this.audioManager.resume();
     document.activeElement?.blur();

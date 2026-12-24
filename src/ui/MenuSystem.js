@@ -9,9 +9,9 @@ export class MenuSystem {
     document.querySelectorAll(".menu").forEach((menu) => menu.classList.add("hidden"));
     document.getElementById(id).classList.remove("hidden");
     document.getElementById(id).scrollTop = 0;
-    for (const button of ["resume-game", "restart-sector"]) {
-      document.getElementById(button).classList.toggle("hidden", this.game.gameEngine.gameState !== "paused");
-    }
+    const paused = this.game.gameEngine.gameState === "paused";
+    document.querySelectorAll(".when-paused").forEach((part) => part.classList.toggle("hidden", !paused));
+    document.querySelectorAll(".when-idle").forEach((part) => part.classList.toggle("hidden", paused));
     document.getElementById("restart-sector").disabled = this.game.gameEngine.ships <= 1;
     document.getElementById("ui-overlay").classList.add("hidden");
     this.currentMenu = id;

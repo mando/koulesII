@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { showStories } from "./menu.js";
 
 // Safari's audio starts differently from Chrome's: its AudioContext can begin
 // "interrupted" rather than "suspended", and still needs the player's first
@@ -21,7 +22,7 @@ test("sound starts on the first click, and every soundtrack plays music and effe
   await page.locator("#story-skip").click();
   await expect.poll(state).toBe("running");
   await expect.poll(() => audio(() => window.koulesGame.audioManager.music.song?.id)).toBe("title");
-  await page.locator("#show-stories").uncheck();
+  await showStories(page, false);
   await page.getByRole("button", { name: "Launch mission" }).click();
   await expect.poll(() => audio(() => window.koulesGame.audioManager.music.song?.id), { timeout: 5000 }).toBe("flight-a");
   for (const value of await page.locator("#soundtrack option").evaluateAll((options) => options.map((option) => option.value))) {

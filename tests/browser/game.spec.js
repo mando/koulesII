@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { changeSettings, showStories } from "./menu.js";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -15,7 +16,7 @@ test.beforeEach(async ({ page }) => {
   page.on("pageerror", (error) => messages.push(error.message));
   await page.goto("/");
   await dismissOpening(page);
-  await page.locator("#show-stories").uncheck();
+  await showStories(page, false);
 });
 test.afterEach(async ({ page }) => {
   expect(errors.get(page)).toEqual([]);
@@ -25,12 +26,12 @@ test("renders Three.js meshes and navigates controls", async ({ page }) => {
   expect(await page.evaluate(() => window.koulesGame.view.renderer.isWebGLRenderer)).toBe(true);
   await expect(page.locator("canvas")).toBeVisible();
   await expect(page.locator("#main-menu")).not.toContainText(/upgrade|more mass|more thrust/i);
-  await expect(page.getByRole("radio", { name: "Direct — point" })).toBeChecked();
+  await expect(page.locator('input[value="direct"]')).toBeChecked();
   await expect(page.locator("#controls-info")).toContainText("Steer + thrust");
-  await page.getByRole("button", { name: "Flight manual / controls" }).click();
+  await page.getByRole("button", { name: "How to play" }).click();
   await expect(page.getByRole("heading", { name: "Stay in control." })).toBeVisible();
   await expect(page.locator("#controls-menu")).not.toContainText(/upgrade|letter ball|\+0\.8|\+0\.13/i);
-  await page.getByRole("button", { name: "Back to mission" }).click();
+  await page.getByRole("button", { name: "Back" }).click();
   await expect(page.locator("#main-menu")).toBeVisible();
   await page.screenshot({ path: "test-results/main-menu.png" });
 });
@@ -69,7 +70,7 @@ test("thrust, steering, braking, pause, restart, debug, and mute work", async ({
 });
 
 test("rotate steering: arrows turn without strafing and down flips only once per press", async ({ page }) => {
-  await page.getByRole("radio", { name: "Rotate — turn" }).check();
+  await changeSettings(page, (settings) => settings.getByRole("radio", { name: "Rotate — turn" }).check());
   await expect(page.locator("#controls-info")).toContainText("Flip + thrust");
   await page.getByRole("button", { name: "Launch mission" }).click();
   await page.evaluate(() => {
@@ -116,7 +117,7 @@ test("rotate steering: arrows turn without strafing and down flips only once per
 });
 
 test("direct steering points the ship at once, and the menu switches steering mid-mission", async ({ page }) => {
-  await expect(page.getByRole("radio", { name: "Direct — point" })).toBeChecked();
+  await expect(page.locator('input[value="direct"]')).toBeChecked();
   await page.getByRole("button", { name: "Launch mission" }).click();
   await expect(page.locator("#controls-info")).toContainText("Steer + thrust");
   await page.evaluate(() => {
@@ -153,7 +154,7 @@ test("direct steering points the ship at once, and the menu switches steering mi
     game.pauseGame();
   });
   await expect(page.getByRole("button", { name: "Resume flight" })).toBeVisible();
-  await page.getByRole("radio", { name: "Rotate — turn" }).check();
+  await changeSettings(page, (settings) => settings.getByRole("radio", { name: "Rotate — turn" }).check());
   await expect(page.locator("#controls-info")).toContainText("Flip + thrust");
   expect(await page.evaluate(() => window.koulesGame.gameEngine.controlMode)).toBe("rotate");
   await page.getByRole("button", { name: "Resume flight" }).click();
@@ -439,7 +440,7 @@ test("the smoke page uses the shared renderer", async ({ page }) => {
 test("the built site starts and runs without the development server", async ({ page }) => {
   await page.goto("http://127.0.0.1:4173/");
   await dismissOpening(page);
-  await page.locator("#show-stories").uncheck();
+  await showStories(page, false);
   await page.getByRole("button", { name: "Launch mission" }).click();
   await expect(page.locator("#ui-overlay")).toBeVisible();
   expect(await page.evaluate(() => window.koulesGame.view.renderer.info.render.calls)).toBeGreaterThan(0);
@@ -453,7 +454,7 @@ test("the single-file export runs from disk with the network disabled", async ({
   await page.context().setOffline(true);
   await page.goto(pathToFileURL(resolve("dist/koules-standalone.html")).href);
   await dismissOpening(page);
-  await page.locator("#show-stories").uncheck();
+  await showStories(page, false);
   await page.getByRole("button", { name: "Launch mission" }).click();
   await expect(page.locator("#ui-overlay")).toBeVisible();
   expect(await page.evaluate(() => window.koulesGame.view.renderer.isWebGLRenderer)).toBe(true);
@@ -487,7 +488,7 @@ test("startup plays a perspective opening over the starfield and Enter skips cle
 });
 
 test("sector briefings freeze progress, auto-complete, and do not replay on restart", async ({ page }) => {
-  await page.locator("#show-stories").check();
+  await showStories(page, true);
   await page.getByRole("button", { name: "Launch mission" }).click();
   await expect(page.locator("#story-screen")).toHaveAttribute("data-story", "sector-1");
   await expect.poll(() => page.evaluate(() => Boolean(window.koulesGame.story.animation))).toBe(true);
@@ -555,11 +556,13 @@ test("replaying a crawl preserves a paused mission and pauses its animation on b
   await page.getByRole("button", { name: "Launch mission" }).click();
   await page.keyboard.press("Escape");
   const before = await page.evaluate(() => window.koulesGame.gameEngine.snapshot());
+  await page.getByRole("button", { name: "Settings" }).click();
   await page.getByRole("button", { name: "Replay opening transmission" }).click();
   await expect.poll(() => page.evaluate(() => Boolean(window.koulesGame.story.animation))).toBe(true);
   await page.evaluate(() => window.dispatchEvent(new Event("blur")));
   expect(await page.evaluate(() => window.koulesGame.story.animation.playState)).toBe("paused");
-  const time = await page.evaluate(() => window.koulesGame.story.animation.currentTime);
+  // A pause takes effect on the next frame.
+  const time = await page.evaluate(async () => (await window.koulesGame.story.animation.ready).currentTime);
   await page.waitForTimeout(100);
   expect(await page.evaluate(() => window.koulesGame.story.animation.currentTime)).toBe(time);
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
@@ -569,6 +572,47 @@ test("replaying a crawl preserves a paused mission and pauses its animation on b
   expect(await page.evaluate(() => window.koulesGame.gameEngine.snapshot())).toEqual(before);
   expect(await page.evaluate(() => window.koulesGame.gameEngine.gameState)).toBe("paused");
   await expect(page.getByRole("button", { name: "Resume flight" })).toBeVisible();
+});
+
+test("the menu offers launching or, while paused, resuming, with everything else in Settings", async ({ page }) => {
+  const buttons = () => page.locator("#main-menu button:visible").evaluateAll((all) => all.map((button) => button.textContent.trim()));
+  expect(await buttons()).toEqual(["Launch mission ↗", "Settings", "How to play"]);
+  await page.getByRole("button", { name: "Launch mission" }).click();
+  await page.keyboard.press("Escape");
+  expect(await buttons()).toEqual(["Resume flight ↗", "Settings", "How to play", "Main menu"]);
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.locator("#settings-menu")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#main-menu")).toBeVisible();
+  expect(await page.evaluate(() => window.koulesGame.gameEngine.gameState)).toBe("paused");
+  await page.locator("#main-menu").getByRole("button", { name: "Main menu" }).click();
+  expect(await buttons()).toEqual(["Launch mission ↗", "Settings", "How to play"]);
+});
+
+test("steering, difficulty, and the story preference are remembered, and a damaged save is ignored", async ({ page }) => {
+  const read = () => page.evaluate(() => ({
+    mode: window.koulesGame.gameEngine.controlMode,
+    difficulty: window.koulesGame.gameEngine.difficulty,
+    shown: [...document.querySelectorAll("#settings-menu input:checked")].map((input) => input.value),
+  }));
+  await changeSettings(page, async (settings) => {
+    await settings.getByRole("radio", { name: "Rotate — turn" }).check();
+    await settings.getByRole("radio", { name: "Very easy" }).check();
+  });
+  // Changing the sound keeps the rest.
+  await page.locator("#toggle-music").click();
+  await page.reload();
+  await dismissOpening(page);
+  expect(await read()).toEqual({ mode: "rotate", difficulty: "very-easy", shown: ["rotate", "very-easy"] });
+  await expect(page.locator("#controls-info")).toContainText("Flip + thrust");
+  await page.getByRole("button", { name: "Launch mission" }).click();
+  // No briefing, since stories were turned off before the reload.
+  expect(await page.evaluate(() => [window.koulesGame.gameEngine.gameState, window.koulesGame.gameEngine.tuning.rocketSpeed])).toEqual(["running", 2]);
+
+  await page.evaluate(() => localStorage.setItem("koulesII.settings", JSON.stringify({ controlMode: "warp", difficulty: "toString", stories: "no" })));
+  await page.reload();
+  await dismissOpening(page);
+  expect(await read()).toEqual({ mode: "direct", difficulty: "medium", shown: ["direct", "medium", "on"] });
 });
 
 test("the furthest sector is saved, and the menu can start any sector up to it", async ({ page }) => {
@@ -601,7 +645,7 @@ test("the furthest sector is saved, and the menu can start any sector up to it",
   await page.evaluate(() => localStorage.setItem("koulesII.progress", JSON.stringify({ maxSector: 37, lastSector: 12 })));
   await page.reload();
   await dismissOpening(page);
-  await page.locator("#show-stories").uncheck();
+  await showStories(page, false);
   await expect(sector).toHaveAttribute("max", "37");
   await expect(sector).toHaveValue("12");
   await expect(page.locator("#start-bonus")).toHaveText("+2,750 points when you clear sector 12");
@@ -630,6 +674,7 @@ test("the furthest sector is saved, and the menu can start any sector up to it",
   await page.getByRole("button", { name: "Fly again" }).click();
   expect(await page.evaluate(() => window.koulesGame.gameEngine.level)).toBe(1);
   await page.keyboard.press("Escape");
+  await page.locator("#main-menu").getByRole("button", { name: "Main menu" }).click();
   await expect(sector).toHaveValue("1");
 
   // A damaged save starts over quietly.
@@ -715,7 +760,7 @@ test("reinforcement warnings render before arrival and are removed afterward", a
 test("the heavy-ball transmission plays at sector 14 without early starting heavies", async ({ page }) => {
   await page.getByRole("button", { name: "Launch mission" }).click();
   await page.keyboard.press("Escape");
-  await page.locator("#show-stories").check();
+  await showStories(page, true);
   await page.evaluate(() => {
     const engine = window.koulesGame.gameEngine;
     engine.level = 13;
@@ -915,7 +960,7 @@ test("explosions, exhaust and arrival clouds share one spark batch, as the origi
 });
 
 test("difficulty, later threats, spit tethers, and the Applepolisher finale run in the real game loop", async ({ page }) => {
-  await page.getByRole("radio", { name: "Very easy" }).check();
+  await changeSettings(page, (settings) => settings.getByRole("radio", { name: "Very easy" }).check());
   await page.getByRole("button", { name: "Launch mission" }).click();
   // Very easy: the original's fast, heavy ship (mass 7, with sector 1's assistance).
   expect(await page.evaluate(() => {
@@ -1001,7 +1046,7 @@ test("sound and music switches are remembered, and the music follows the game", 
   expect(await audio(() => window.koulesGame.audioManager.music.song)).toBe(null);
   await page.getByRole("button", { name: "Music off" }).click();
   await page.getByRole("button", { name: "Sound off" }).click();
-  await page.locator("#show-stories").uncheck();
+  await showStories(page, false);
 
   // A launch jingle, then the first flight theme.
   await page.getByRole("button", { name: "Launch mission" }).click();

@@ -13,7 +13,7 @@ npm ci
 npm run dev
 ```
 
-Open `http://localhost:3000`. Skip or read the opening transmission, then select **Launch mission**. The flight manual is available from the menu. A browser with WebGL 2 and hardware acceleration is required.
+Open `http://localhost:3000`. Skip or read the opening transmission, then select **Launch mission**. **How to play** in the menu covers the controls and rules. A browser with WebGL 2 and hardware acceleration is required.
 
 ```sh
 npm run build       # Production site and a single-file offline game in dist/
@@ -25,7 +25,7 @@ For offline play, run `npm run build` and open **`dist/koules-standalone.html`**
 
 ## Controls
 
-The main menu sets two options:
+**Settings**, in the main and pause menus, has two flight options, which the browser remembers:
 
 - **Steering** can be changed while paused.
 - **Difficulty**: the original’s five settings, described under [Difficulty](#difficulty). A change applies from the next sector start or restart.
@@ -43,7 +43,7 @@ Either way, strong drag quickly settles the ship when you release thrust, and th
 | --- | --- | --- | --- | --- |
 | ↑ | ← | ↓ | → | Space |
 
-On a phone or tablet, **drag anywhere** to fly. The stick appears under your thumb, and the ship faces the way you drag, at any angle, and thrusts until you let go. While steering, put a second finger anywhere or hold **Brake** to brake. **Pause** opens the menu, where **Restart sector** does the same as **R**. The steering setting is hidden there, since dragging works the same in both modes.
+On a phone or tablet, **drag anywhere** to fly. The stick appears under your thumb, and the ship faces the way you drag, at any angle, and thrusts until you let go. While steering, put a second finger anywhere or hold **Brake** to brake. **Pause** opens the menu, where **Restart** does the same as **R**. The steering setting is hidden there, since dragging works the same in both modes.
 
 - **Esc** pauses or resumes. Losing window focus also pauses the game and releases held keys.
 - **R** gives up and restarts the current sector. It costs one ship, so it is unavailable on your last one; upgrades reset.
@@ -187,8 +187,8 @@ A new perspective crawl opens the game over the Three.js starfield. Its original
 - **Enter, Space, or Esc** skips a transmission; the on-screen button works with a mouse or touch.
 - Crawls finish automatically. Gameplay, scoring, and input remain frozen until the transmission ends.
 - **Read without motion** displays a static, scrollable transcript. Reduced-motion preferences select this view automatically; use its continue button or a skip key when ready.
-- **Replay opening transmission** is available from the main menu, including while a mission is paused. Replaying preserves that mission’s progress.
-- Uncheck **Show sector transmissions** in the menu to launch directly for the current page session. The opening remains available to replay.
+- **Replay opening transmission** is in **Settings**, including while a mission is paused. Replaying preserves that mission’s progress.
+- Uncheck **Show sector transmissions** in **Settings** to launch directly. The browser remembers the choice, and the opening remains available to replay.
 
 Returning from a background tab resumes the crawl; it does not run past while the page is hidden. Losing a ship, flying again after a game over, or manually restarting does not replay its briefing. All text and visual effects are bundled into the offline export, with no font or asset downloads.
 
@@ -216,7 +216,7 @@ src/audio/MusicPlayer.js        Look-ahead music sequencer with intensity layers
 src/audio/styles/               The seven soundtracks: instruments, songs, and effect recipes
 src/audio/cue.js                Which song plays, and how intensely
 src/audio/soundboard.js         The /sounds.html audition page
-src/ui/settings.js              Remembered sound, music, and soundtrack choices
+src/ui/settings.js              Remembered sound, soundtrack, steering, difficulty, and story choices
 src/ui/MenuSystem.js            Menu visibility and focus
 src/ui/StorySystem.js           Narrative playback, skipping, and reading mode
 src/ui/storyContent.js          Opening and milestone transmission scripts

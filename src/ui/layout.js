@@ -25,12 +25,33 @@ export const layout = `
         </div>
         <section id="main-menu" class="menu hidden" aria-labelledby="menu-title">
           <div class="panel">
-            <div class="eyebrow accent">SMALL SHIP. UNFORGIVING UNIVERSE.</div>
             <h2 id="menu-title">KOULES<span>II</span></h2>
-            <p>Bounce the balls out of your sector.<br>Keep your ship away from the edges.</p>
-            <div class="mission-rules"><span><i class="ball-dot"></i> Clear the arena</span><span><i class="danger-dot"></i> Walls are deadly</span></div>
-            <button id="resume-game" class="primary-button hidden">Resume flight <span>↗</span></button>
-            <button id="restart-sector" class="secondary-button touch-only hidden">Restart sector · costs 1 ship</button>
+            <div class="when-idle">
+              <p>Bounce the balls out of your sector.<br>Keep your ship away from the edges.</p>
+              <div class="launch-row">
+                <div id="start-sector" class="sector-stepper hidden">
+                  <button type="button" class="step-button" data-step="-1" aria-label="Earlier sector">−</button>
+                  <label><span>SECTOR</span><input id="start-sector-input" type="number" inputmode="numeric" min="1" max="1" value="1" aria-label="Starting sector"></label>
+                  <button type="button" class="step-button" data-step="1" aria-label="Later sector">+</button>
+                </div>
+                <button id="start-game" class="primary-button">Launch mission <span>↗</span></button>
+              </div>
+              <p id="start-bonus" class="start-bonus hidden" aria-live="polite"></p>
+            </div>
+            <button id="resume-game" class="primary-button when-paused">Resume flight <span>↗</span></button>
+            <div class="button-row">
+              <button id="show-settings" class="secondary-button">Settings</button>
+              <button id="show-controls" class="secondary-button">How to play</button>
+            </div>
+            <div class="button-row when-paused">
+              <button id="restart-sector" class="secondary-button touch-only">Restart · −1 ship</button>
+              <button class="secondary-button return-menu">Main menu</button>
+            </div>
+          </div>
+        </section>
+        <section id="settings-menu" class="menu hidden" aria-labelledby="settings-title">
+          <div class="panel">
+            <h2 id="settings-title">Settings</h2>
             <div class="flight-settings">
               <fieldset class="setting-group keyboard-only">
                 <legend class="setting-label">STEERING</legend>
@@ -41,19 +62,9 @@ export const layout = `
                 <div id="difficulty" class="segmented"><label><input type="radio" name="difficulty" value="very-hard"><span>Very hard</span></label><label><input type="radio" name="difficulty" value="hard"><span>Hard</span></label><label><input type="radio" name="difficulty" value="medium" checked><span>Medium</span></label><label><input type="radio" name="difficulty" value="easy"><span>Easy</span></label><label><input type="radio" name="difficulty" value="very-easy"><span>Very easy</span></label></div>
               </fieldset>
             </div>
-            <div class="launch-row">
-              <div id="start-sector" class="sector-stepper hidden">
-                <button type="button" class="step-button" data-step="-1" aria-label="Earlier sector">−</button>
-                <label><span>SECTOR</span><input id="start-sector-input" type="number" inputmode="numeric" min="1" max="1" value="1" aria-label="Starting sector"></label>
-                <button type="button" class="step-button" data-step="1" aria-label="Later sector">+</button>
-              </div>
-              <button id="start-game" class="primary-button">Launch mission <span>↗</span></button>
-            </div>
-            <p id="start-bonus" class="start-bonus hidden" aria-live="polite"></p>
-            <button id="show-controls" class="secondary-button">Flight manual / controls</button>
-            <button id="replay-opening" class="story-replay">Replay opening transmission</button>
             <label class="story-preference"><input id="show-stories" type="checkbox" checked /> Show sector transmissions</label>
-            <span class="panel-note">MOMENTUM IS YOUR FRIEND. UNTIL IT ISN’T.</span>
+            <button id="replay-opening" class="story-replay">Replay opening transmission</button>
+            <button class="primary-button back-to-menu">Done</button>
           </div>
         </section>
         <section id="controls-menu" class="menu hidden" aria-labelledby="controls-title">
@@ -68,7 +79,7 @@ export const layout = `
             <p class="manual-notes keyboard-only"><kbd>Esc</kbd> Pause / resume &nbsp; <kbd>R</kbd> Restart sector* &nbsp; <kbd>?</kbd> Debug stats<br><small>*Costs one ship.</small></p>
             <p class="manual-notes">Balls: 5 / 10 points at a wall, 10 / 20 in a hole, 1 per bump. Bumps stop paying after 150 points a sector. A cleared sector pays 100 + 20 per ship left, then returns two ships, up to five. Each ship is shielded until it thrusts. Lose them all and the game is over. Starting at a later sector pays a bonus once you clear it. Black holes pull ships and balls that come close and absorb them on contact.</p>
             <p class="manual-notes">New threats arrive with a transmission: holes (sector 7), heavy balls (14), magnetic holes (21), spit (32), thieves (42), inspectors (71), lunatics (82), and the Applepolisher (100). Reinforcements appear in warning rings after the countdown.</p>
-            <button id="back-to-menu" class="secondary-button">← Back to mission</button>
+            <button class="secondary-button back-to-menu">← Back</button>
           </div>
         </section>
         <section id="game-over" class="menu hidden" aria-labelledby="game-over-title"><div class="panel">

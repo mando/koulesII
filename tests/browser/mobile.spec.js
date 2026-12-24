@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { showStories } from "./menu.js";
 
 const SCREENS = {
   portrait: { width: 390, height: 664 },
@@ -13,7 +14,7 @@ async function openMenu(page) {
   await page.goto("/");
   await page.locator("#story-skip").tap();
   await expect(page.locator("#main-menu")).toBeVisible();
-  await page.locator("#show-stories").uncheck();
+  await showStories(page, false);
 }
 
 /** Sends pointer events the way fingers do, in any browser engine. */
@@ -76,6 +77,12 @@ for (const [name, viewport] of Object.entries(SCREENS)) {
       return box.width && (box.left < 0 || box.right > innerWidth + 0.5);
     }).map((node) => node.id || node.textContent.trim()));
     expect(await outside(".masthead *, #main-menu *")).toEqual([]);
+    // Launching never takes scrolling.
+    const launch = await page.locator("#start-game").boundingBox();
+    expect(launch.y + launch.height).toBeLessThanOrEqual(viewport.height);
+    await page.locator("#show-settings").tap();
+    expect(await outside("#settings-menu *")).toEqual([]);
+    await page.getByRole("button", { name: "Done" }).tap();
     await page.locator("#start-game").tap();
     await expect(page.locator("#pause-game")).toBeVisible();
     const boxes = {};

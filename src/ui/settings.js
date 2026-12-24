@@ -1,3 +1,4 @@
+import { CONTROL_MODES, DIFFICULTIES } from "../game/GameEngine.js";
 import { DEFAULT_SOUNDTRACK, hasSoundtrack } from "../audio/styles/index.js";
 
 // Remembered player settings, kept in the browser's local storage.
@@ -15,6 +16,9 @@ export function readSettings(storage) {
     sound: typeof saved?.sound === "boolean" ? saved.sound : true,
     music: typeof saved?.music === "boolean" ? saved.music : true,
     soundtrack: hasSoundtrack(saved?.soundtrack) ? saved.soundtrack : DEFAULT_SOUNDTRACK,
+    controlMode: CONTROL_MODES.includes(saved?.controlMode) ? saved.controlMode : "direct",
+    difficulty: Object.hasOwn(DIFFICULTIES, saved?.difficulty ?? "") ? saved.difficulty : "medium",
+    stories: typeof saved?.stories === "boolean" ? saved.stories : true,
   };
 }
 
