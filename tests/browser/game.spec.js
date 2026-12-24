@@ -576,7 +576,7 @@ test("replaying a crawl preserves a paused mission and pauses its animation on b
 
 test("the menu offers launching or, while paused, resuming, with everything else in Settings", async ({ page }) => {
   const buttons = () => page.locator("#main-menu button:visible").evaluateAll((all) => all.map((button) => button.textContent.trim()));
-  expect(await buttons()).toEqual(["Launch mission ↗", "Settings", "How to play", "High scores"]);
+  expect(await buttons()).toEqual(["Launch mission ↗", "Settings", "How to play", "Two players", "High scores"]);
   await page.getByRole("button", { name: "Launch mission" }).click();
   await page.keyboard.press("Escape");
   expect(await buttons()).toEqual(["Resume flight ↗", "Settings", "How to play", "Main menu"]);
@@ -586,7 +586,7 @@ test("the menu offers launching or, while paused, resuming, with everything else
   await expect(page.locator("#main-menu")).toBeVisible();
   expect(await page.evaluate(() => window.koulesGame.gameEngine.gameState)).toBe("paused");
   await page.locator("#main-menu").getByRole("button", { name: "Main menu" }).click();
-  expect(await buttons()).toEqual(["Launch mission ↗", "Settings", "How to play", "High scores"]);
+  expect(await buttons()).toEqual(["Launch mission ↗", "Settings", "How to play", "Two players", "High scores"]);
 });
 
 test("steering, difficulty, and the story preference are remembered, and a damaged save is ignored", async ({ page }) => {
@@ -973,7 +973,7 @@ test("difficulty, later threats, spit tethers, and the Applepolisher finale run 
     engine.level = 85;
     engine.initLevel();
     engine.objects = [];
-    engine.ship = null;
+    engine.fleet = [];
     engine.pendingSpawns = [];
     const ship = engine.createShip({ x: 150, y: 360 }, Math.PI / 2, 100);
     ship.thief = true;

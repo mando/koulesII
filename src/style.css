@@ -493,6 +493,15 @@ h2 {
   background: transparent;
   border: 1px solid #304351;
 }
+.pilot-1 {
+  color: #54c7ff;
+}
+.pilot-2 {
+  color: #ff6b7c;
+}
+#controls-info .pilot-2 {
+  margin-left: 18px;
+}
 .button-row {
   display: flex;
   gap: 10px;

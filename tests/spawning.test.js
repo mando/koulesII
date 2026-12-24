@@ -102,7 +102,7 @@ test("a replacement ship preserves the last Koule, its letter, hazards, and sect
   const oldShip = engine.ship;
   engine.destroyObject(oldShip, "wall");
   engine.checkGameState();
-  assert.deepEqual(losses, [{ ships: 4 }]);
+  assert.deepEqual(losses, [{ pilot: 0, ships: 4, replaced: true }]);
   assert.equal(engine.snapshot().remainingBalls, 1); // The ship's ring is not an enemy.
   assert.equal(engine.ships, 4);
   assert.equal(engine.level, 14);

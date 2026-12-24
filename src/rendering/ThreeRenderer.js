@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { WORLD, SHIP_COLOR, LETTER_COLORS, OBJECT_RADII, HOLE_TYPES } from "../game/GameEngine.js";
+import { WORLD, PILOT_COLORS, LETTER_COLORS, OBJECT_RADII, HOLE_TYPES } from "../game/GameEngine.js";
 import { WORLD_SCALE } from "../game/world.js";
 import { SHIP_OUTLINE, SHIP_BEVEL_SIZE, SHIP_BOUNDING_RADIUS } from "../game/collisions.js";
 import { ParticleField } from "./ParticleField.js";
@@ -139,7 +139,7 @@ export class ThreeRenderer {
       shape.closePath();
       body.add(new THREE.Mesh(
         new THREE.ExtrudeGeometry(shape, { depth: 5 * S, bevelEnabled: true, bevelSize: SHIP_BEVEL_SIZE, bevelThickness: 0.8 * S, bevelSegments: 1, steps: 1 }),
-        new THREE.MeshStandardMaterial({ color: SHIP_COLOR, metalness: 0.45, roughness: 0.35, emissive: SHIP_COLOR, emissiveIntensity: 0.15 }),
+        new THREE.MeshStandardMaterial({ color: PILOT_COLORS[obj.pilot], metalness: 0.45, roughness: 0.35, emissive: PILOT_COLORS[obj.pilot], emissiveIntensity: 0.15 }),
       ));
       const cockpit = new THREE.Mesh(new THREE.SphereGeometry(3 * S, 12, 8), new THREE.MeshStandardMaterial({ color: 0xe5f9ff, emissive: 0x74d9ff, emissiveIntensity: 0.6 }));
       cockpit.position.set(0, 3 * S, 6 * S);
@@ -153,7 +153,7 @@ export class ThreeRenderer {
       body.add(flame);
       root.userData.flame = flame;
       // Shown while balls ignore the ship, until it thrusts or the shield ends.
-      const shield = ring(SHIP_SHIELD_RADIUS, SHIP_COLOR, 0.7);
+      const shield = ring(SHIP_SHIELD_RADIUS, PILOT_COLORS[obj.pilot], 0.7);
       shield.visible = false;
       root.add(shield);
       root.userData.shield = shield;
@@ -339,8 +339,9 @@ export class ThreeRenderer {
         view.userData.halo.scale.setScalar(1 + Math.sin(this.time * 17) * 0.18);
       } else if (obj.type === "apple") {
         view.userData.body.rotation.z = Math.sin(this.time * 0.7) * 0.06;
-        // The eye follows the ship.
-        const ship = engine.ship?.live ? engine.ship : null;
+        // The eye follows the nearest ship.
+        const distance = (ship) => Math.hypot(ship.x - obj.x, ship.y - obj.y);
+        const [ship] = engine.fleet.filter((candidate) => candidate?.live).sort((a, b) => distance(a) - distance(b));
         const look = ship ? Math.atan2(obj.y - ship.y, ship.x - obj.x) : -Math.PI / 2;
         view.userData.pupil.position.x = Math.cos(look) * 2.6 * S;
         view.userData.pupil.position.y = Math.sin(look) * 2.6 * S;
@@ -367,8 +368,10 @@ export class ThreeRenderer {
   syncBackground(engine, seconds) {
     const holes = engine.objects.filter((obj) => obj.live && HOLE_TYPES.has(obj.type))
       .map(({ id, x, y, type }) => ({ id, x, y: WORLD.height - y, magnet: type === "magnet" }));
-    const { ship } = engine;
-    this.background.update(seconds, holes, ship?.live ? { x: ship.x, y: WORLD.height - ship.y } : null);
+    // The stars follow the middle of the crew.
+    const ships = engine.fleet.filter((ship) => ship?.live);
+    const middle = (axis) => ships.reduce((sum, ship) => sum + ship[axis], 0) / ships.length;
+    this.background.update(seconds, holes, ships.length ? { x: middle("x"), y: WORLD.height - middle("y") } : null);
   }
 
   syncTethers(engine) {
@@ -376,8 +379,8 @@ export class ThreeRenderer {
     let count = 0;
     for (const ball of engine.objects) {
       if (count >= MAX_TETHERS || ball.tether === null || !ball.live) continue;
-      const ship = engine.ship;
-      if (!ship?.live || ship.id !== ball.tether) continue;
+      const ship = engine.fleet.find((candidate) => candidate?.id === ball.tether);
+      if (!ship?.live) continue;
       position.setXYZ(count * 2, ball.x, WORLD.height - ball.y, 1);
       position.setXYZ(count * 2 + 1, ship.x, WORLD.height - ship.y, 1);
       count++;
@@ -418,7 +421,7 @@ export class ThreeRenderer {
       if (!marker) {
         marker = new THREE.Group();
         const radius = spawn.type === "rocket" ? SHIP_SHIELD_RADIUS : OBJECT_RADII[spawn.type] + 6 * S;
-        const color = spawn.type === "rocket" ? SHIP_COLOR : SPAWN_COLORS[spawn.type];
+        const color = spawn.type === "rocket" ? PILOT_COLORS[spawn.pilot] : SPAWN_COLORS[spawn.type];
         const circle = ring(radius, color, 0.8);
         marker.add(circle);
         const cross = new THREE.BufferGeometry().setFromPoints([

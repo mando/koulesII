@@ -9,7 +9,7 @@ import { MenuSystem } from "./ui/MenuSystem.js";
 import { ScoreBoard } from "./ui/ScoreBoard.js";
 import { StorySystem } from "./ui/StorySystem.js";
 import { OPENING_STORY, FINALE_STORY, getSectorStory } from "./ui/storyContent.js";
-import { layout, CONTROL_HINTS } from "./ui/layout.js";
+import { layout, CONTROL_HINTS, CREW_HINT } from "./ui/layout.js";
 import { readProgress, recordSector, writeProgress } from "./game/progress.js";
 import { readSettings, writeSettings } from "./ui/settings.js";
 import { SOUNDTRACKS } from "./audio/styles/index.js";
@@ -84,6 +84,7 @@ export class KoulesGame {
     const listen = (target, event, callback, options = {}) =>
       target.addEventListener(event, callback, { ...options, signal: this.events.signal });
     listen($("start-game"), "click", () => this.startGame(this.chosenSector()));
+    listen($("start-crew"), "click", () => this.startGame(this.chosenSector(), 2));
     listen($("start-sector"), "click", (event) => {
       const step = Number(event.target.closest("[data-step]")?.dataset.step);
       if (step) this.chooseSector(this.chosenSector() + step);
@@ -104,7 +105,7 @@ export class KoulesGame {
       this.saveSettings({ difficulty: this.gameEngine.difficulty });
     });
     listen($("show-stories"), "change", (event) => this.saveSettings({ stories: event.target.checked }));
-    listen($("play-again"), "click", () => this.startGame(1));
+    listen($("play-again"), "click", () => this.startGame(1, this.gameEngine.crewSize));
     listen($("resume-game"), "click", () => this.resumeGame());
     listen($("pause-game"), "click", () => this.pauseGame());
     listen($("restart-sector"), "click", () => {
@@ -167,8 +168,8 @@ export class KoulesGame {
       this.view.clear();
       this.shapeArena();
     });
-    this.gameEngine.on("shipLost", ({ ships }) => this.notify(`Ship lost · ${
-      ships === 0 ? "no ships left" : ships === 1 ? "last ship incoming" : `${ships} ships left`}`));
+    this.gameEngine.on("shipLost", ({ ships, replaced }) => this.notify(`Ship lost · ${
+      ships === 0 ? "no ships left" : !replaced ? "no replacement left" : ships === 1 ? "last ship incoming" : `${ships} ships left`}`));
     this.gameEngine.on("gameOver", (data) => {
       clearTimeout(this.notificationTimer);
       $("notification").classList.add("hidden");
@@ -229,20 +230,21 @@ export class KoulesGame {
       else if (this.gameEngine.gameState === "paused") this.resumeGame();
     } else if (event.key === "?") {
       this.displayStats = !this.displayStats;
-    } else if (event.key.toLowerCase() === "r" && this.gameEngine.gameState === "running") {
+    } else if (event.key.toLowerCase() === "r" && this.gameEngine.gameState === "running" && this.gameEngine.crewSize === 1) {
+      // R is beside the second pilot's keys, so a crew restarts from the pause menu.
       this.restartSector();
     }
   }
 
   restartSector() {
     const restarted = this.gameEngine.abandonSector();
-    this.notify(restarted ? "Sector restarted · −1 ship" : "Last ship · no restarts");
+    this.notify(restarted ? "Sector restarted · −1 ship" : this.gameEngine.crewSize === 1 ? "Last ship · no restarts" : "Too few ships to restart");
   }
 
   /** Starts a new game at the sector the last one ended in, without repeating its briefing. */
   flyAgain() {
     if (this.gameEngine.gameState !== "gameOver") return;
-    this.gameEngine.startGame({ difficulty: checkedChoice("difficulty"), sector: this.gameEngine.level });
+    this.gameEngine.startGame({ difficulty: checkedChoice("difficulty"), sector: this.gameEngine.level, crew: this.gameEngine.crewSize });
     this.enterFlight();
   }
 
@@ -258,21 +260,31 @@ export class KoulesGame {
   }
 
   offerScore(menuId, { score, level }) {
+    // The boards rank solo flights; a crew's score would not compare.
+    if (this.gameEngine.crewSize > 1) {
+      this.scoreBoard.withdraw();
+      return;
+    }
     this.scoreBoard.offer(menuId, { score, sector: level, difficulty: this.gameEngine.gameDifficulty });
   }
 
   setControlMode(mode) {
     this.gameEngine.setControlMode(mode);
     checkChoice("control-mode", this.gameEngine.controlMode);
-    $("controls-info").innerHTML = CONTROL_HINTS[this.gameEngine.controlMode];
+    this.renderControlHints();
   }
 
-  startGame(sector = 1) {
+  renderControlHints() {
+    $("controls-info").innerHTML = this.gameEngine.crewSize > 1 ? CREW_HINT : CONTROL_HINTS[this.gameEngine.controlMode];
+  }
+
+  startGame(sector = 1, crew = 1) {
     this.story.cancel();
     clearTimeout(this.notificationTimer);
     $("notification").classList.add("hidden");
     this.audioManager.resume();
-    this.gameEngine.startGame({ difficulty: checkedChoice("difficulty"), sector });
+    this.gameEngine.startGame({ difficulty: checkedChoice("difficulty"), sector, crew });
+    this.renderControlHints();
     this.beginSector();
   }
 
@@ -371,8 +383,12 @@ export class KoulesGame {
 
   updateAudio() {
     const engine = this.gameEngine;
-    const { ship } = engine;
-    this.audioManager.updateEngine({ thrusting: engine.gameState === "running" && ship?.live && ship.thrusting, x: ship?.x });
+    // One engine rumble covers the crew, from the middle of whoever is thrusting.
+    const thrusting = engine.gameState === "running" ? engine.fleet.filter((ship) => ship?.live && ship.thrusting) : [];
+    this.audioManager.updateEngine({
+      thrusting: thrusting.length > 0,
+      x: thrusting.length ? thrusting.reduce((sum, ship) => sum + ship.x, 0) / thrusting.length : engine.ship?.x,
+    });
     const live = engine.objects.filter((obj) => obj.live);
     this.audioManager.setMusicCue(musicCue({
       storyActive: this.story.active,

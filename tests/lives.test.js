@@ -62,7 +62,7 @@ test("a wreck costs one ship, and the next arrives in a warning ring with base s
   engine.on("shipArrived", (event) => events.push({ arrived: event }));
   const lost = engine.ship;
   engine.destroyObject(lost, "wall");
-  assert.deepEqual(events, [{ ships: 4 }]);
+  assert.deepEqual(events, [{ pilot: 0, ships: 4, replaced: true }]);
   assert.equal(engine.ships, 4);
   assert.deepEqual(shipArrivals(engine).map(({ remaining }) => remaining), [SPAWN_WARNING_SECONDS]);
   run(engine, SPAWN_WARNING_SECONDS - 0.1);
@@ -75,7 +75,7 @@ test("a wreck costs one ship, and the next arrives in a warning ring with base s
   assert.equal(replacement.live, true);
   assert.deepEqual(engine.objects.filter((obj) => obj.type === "rocket"), [replacement]); // The wreck is gone.
   assert.equal(engine.ships, 4); // Landing does not cost another ship.
-  assert.deepEqual(events.at(-1), { arrived: { ships: 4 } });
+  assert.deepEqual(events.at(-1), { arrived: { pilot: 0, ships: 4 } });
   close(replacement.mass, getStartingShipMass(1));
   assert.equal(replacement.acceleration, 1.2);
   assert.ok(replacement.shield > ARRIVAL_SHIELD_SECONDS - 0.2 && replacement.shield <= ARRIVAL_SHIELD_SECONDS);
@@ -213,10 +213,10 @@ test("balls ignore a shielded ship until it thrusts, then hunt it at once", () =
   const ship = engine.ship;
   const ball = emptyField(engine);
   assert.equal(ship.shield, START_SHIELD_SECONDS);
-  assert.equal(selectKouleTarget(ship), null);
+  assert.equal(selectKouleTarget({ x: 0, y: 0 }, [ship]), null);
   run(engine, 1);
   close(ship.shield, START_SHIELD_SECONDS - 1, 1e-6);
-  assert.equal(selectKouleTarget(ship), null);
+  assert.equal(selectKouleTarget({ x: 0, y: 0 }, [ship]), null);
   // With no unshielded ship, balls fall back toward the center.
   const before = Math.hypot(ball.x - WORLD.width / 2, ball.y - WORLD.height / 2);
   run(engine, 0.5);
@@ -224,7 +224,7 @@ test("balls ignore a shielded ship until it thrusts, then hunt it at once", () =
   controls.held = { up: true };
   engine.update(PHYSICS_STEP);
   assert.equal(ship.shield, 0);
-  assert.equal(selectKouleTarget(ship), ship);
+  assert.equal(selectKouleTarget({ x: 0, y: 0 }, [ship]), ship);
   controls.held = {};
   run(engine, 1);
   assert.equal(ship.shield, 0); // Gone for good once dropped.

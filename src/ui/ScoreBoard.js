@@ -48,6 +48,12 @@ export class ScoreBoard {
     $("score-message").textContent = "Shares only this name, score, sector, difficulty, and today’s date.";
   }
 
+  /** Takes back the offer, for a finished game that has no board. */
+  withdraw() {
+    this.result = null;
+    $("score-form").classList.add("hidden");
+  }
+
   async post() {
     const { result } = this;
     const name = cleanName($("score-name").value);

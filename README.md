@@ -39,20 +39,31 @@ Steering has two modes:
 
 Either way, strong drag quickly settles the ship when you release thrust, and the brake remains available as an extra assist.
 
-| Up | Left | Down | Right | Brake |
-| --- | --- | --- | --- | --- |
-| ↑ | ← | ↓ | → | Space |
+| Pilot | Up | Left | Down | Right | Brake |
+| --- | --- | --- | --- | --- | --- |
+| 1 (blue) | ↑ | ← | ↓ | → | Space |
+| 2 (red) | W | A | S | D | Left Shift |
 
 On a phone or tablet, **drag anywhere** to fly. The stick appears under your thumb, and the ship faces the way you drag, at any angle, and thrusts until you let go. While steering, put a second finger anywhere or hold **Brake** to brake. **Pause** opens the menu, where **Restart** does the same as **R**. The steering setting is hidden there, since dragging works the same in both modes.
 
 - **Esc** pauses or resumes. Losing window focus also pauses the game and releases held keys.
-- **R** gives up and restarts the current sector. It costs one ship, so it is unavailable on your last one; upgrades reset.
+- **R** gives up and restarts the current sector. With two players, use **Restart** in the pause menu instead, since R sits beside the second pilot’s keys. It costs one ship, so it is unavailable on your last one; upgrades reset.
 - **?** toggles mass and speed labels, including black-hole mass. Speed is shown in arena units per second.
 - **Soundtrack** in the header switches the music and every effect between seven styles at any time, even mid-flight. **Sound on / off** and **Music on / off** switch the effects and the music separately. The browser remembers all three. See [Sound and music](#sound-and-music).
 
 ## Gameplay
 
 Clear all balls, lunatics, and inspectors to advance. Every ball chases your ship, falling back toward the center while it is shielded or gone. Walls destroy balls and ships. Ordinary black holes absorb anything that touches them and pull ships and enemies within 165 arena units, a change from the original. The pull rises evenly from the edge to the center, where it is 25% of a ball’s thrust at sector 7 and 50% from sector 21. Overlapping holes never pull harder than one, a shielded ship is immune, and at most 4 holes (8 by the last sectors) can be open at once. Later sectors add the original’s other threats; see [Later threats](#later-threats).
+
+### Two players
+
+**Two players** on the main menu starts a co-op game on one keyboard, at the sector the picker shows. It needs a keyboard, so touch screens do not offer it.
+
+- The crew shares one score and one supply of ships: ten to start, and four back for each cleared sector, up to ten. A wrecked pilot flies again after the usual warning ring as long as there is a ship nobody else is flying. The game ends when no ship is left.
+- Balls chase the nearest unshielded ship. Letters upgrade only the ship that touches them, and crewmates bounce off each other for no points.
+- Sectors start with more balls, and small balls, heavy balls, and lunatics arrive faster, at the original’s rates for a crew. New threats still debut in the same sectors as in a solo game, so heavy balls come two sectors later than the original’s crews met them.
+- Restarting a sector costs one ship and must leave one for each pilot.
+- Crew games do not go on the high score boards, which rank solo games.
 
 ### Letter balls
 

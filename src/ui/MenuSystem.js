@@ -12,7 +12,10 @@ export class MenuSystem {
     const paused = this.game.gameEngine.gameState === "paused";
     document.querySelectorAll(".when-paused").forEach((part) => part.classList.toggle("hidden", !paused));
     document.querySelectorAll(".when-idle").forEach((part) => part.classList.toggle("hidden", paused));
-    document.getElementById("restart-sector").disabled = this.game.gameEngine.ships <= 1;
+    // Alone at a keyboard, R restarts; touch screens and crews use this button.
+    const restart = document.getElementById("restart-sector");
+    restart.disabled = !this.game.gameEngine.canRestart;
+    restart.classList.toggle("touch-only", this.game.gameEngine.crewSize === 1);
     document.getElementById("ui-overlay").classList.add("hidden");
     this.currentMenu = id;
     // Focus the panel's main control, or the first one the player can see.

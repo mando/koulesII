@@ -56,7 +56,10 @@ export function getHeavyRarity(sector) {
   return 1 + 1.5 * Math.min(1, Math.max(0, (30 - Math.trunc(sector)) / 16));
 }
 
-export function getSectorPlan(sector) {
+/** What a sector holds. More pilots meet more balls, arriving faster, at the
+ * original's rates for a crew.
+ */
+export function getSectorPlan(sector, crew = 1) {
   const level = Math.min(FINAL_SECTOR - 1, Math.max(0, Math.trunc(sector) - 1));
   // From sector 32, a ball touched by a ship may spit a tether at it: one
   // chance in this many for each tick of contact.
@@ -72,8 +75,10 @@ export function getSectorPlan(sector) {
       ],
     };
   }
-  // Starting objects, the ship included; the source scales these with the crew.
-  const total = Math.floor(5 + Math.sqrt(level));
+  // Starting objects, ships included.
+  const total = Math.min(30, Math.floor(3 + Math.sqrt(level) * Math.floor((crew + 1) / 2) + 2 * crew));
+  // The original sent a crew heavy balls two sectors early; here their briefing
+  // always comes first.
   const heavyThreshold = 12;
   const initialHeavy = Math.floor(level / 90);
   const graceTicks = 100 + Math.floor(1000 / (level + 1));
@@ -81,11 +86,11 @@ export function getSectorPlan(sector) {
   const reinforcements = [];
   if (level > 0) reinforcements.push({
     type: "ball_small", limit: 4 * level,
-    roll: 200 + 110 - level,
+    roll: (crew === 1 ? 200 : 150) + 110 - level,
   });
   if (level > 80) reinforcements.push({
     type: "lunatic", limit: Math.min(level - 80, 3),
-    roll: 800 + 110 - level,
+    roll: (crew === 1 ? 800 : 450) + 110 - level,
   });
   if (level > 5) reinforcements.push({
     // Ordinary holes never leave. The original allowed 4 × (level − 5) of them,
@@ -94,7 +99,7 @@ export function getSectorPlan(sector) {
   });
   if (level > heavyThreshold) reinforcements.push({
     type: "ball_large", limit: 4 * (level - heavyThreshold),
-    roll: Math.round((700 + Math.floor((110 - level) / 3) + Math.floor(2024 / level)) * getHeavyRarity(sector)),
+    roll: Math.round(((crew === 1 ? 700 : 500) + Math.floor((110 - level) / 3) + Math.floor(2024 / level)) * getHeavyRarity(sector)),
   });
   if (level >= 70) reinforcements.push({
     type: "inspector", limit: Math.floor(level / 70), roll: 1500 + 10 * (110 - level),
@@ -104,7 +109,7 @@ export function getSectorPlan(sector) {
   });
   return {
     finale: false,
-    initialSmall: total - 1 - initialHeavy,
+    initialSmall: total - crew - initialHeavy,
     initialHeavy,
     graceTicks,
     graceSeconds: graceTicks / 25,

@@ -23,7 +23,7 @@ const finger = (page, type, id, x, y) => page.evaluate(([type, id, x, y]) => {
   target.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: "touch", clientX: x, clientY: y, bubbles: true }));
 }, [type, id, x, y]);
 
-const controls = (page) => page.evaluate(() => ({ ...window.koulesGame.inputManager.controls }));
+const controls = (page) => page.evaluate(() => ({ ...window.koulesGame.inputManager.getControls() }));
 
 test("dragging flies the ship, a second finger or the button brakes, and pausing lets go", async ({ page }) => {
   await openMenu(page);
@@ -62,8 +62,10 @@ test("dragging flies the ship, a second finger or the button brakes, and pausing
   await finger(page, "pointermove", 4, 80, 440);
   expect((await controls(page)).heading).toBe(null);
 
+  // A slow machine may have let the ship drift into a wall by now.
+  const ships = Number(await page.locator("#ships").textContent());
   await page.locator("#restart-sector").tap();
-  await expect(page.locator("#ships")).toHaveText("4");
+  await expect(page.locator("#ships")).toHaveText(String(ships - 1));
   await expect(page.locator("#main-menu")).toBeHidden();
 });
 

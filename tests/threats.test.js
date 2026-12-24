@@ -27,7 +27,7 @@ function sector(level, { difficulty } = {}) {
 
 function empty(engine) {
   engine.objects = [];
-  engine.ship = null;
+  engine.fleet = [];
   engine.pendingSpawns = [];
   return engine;
 }

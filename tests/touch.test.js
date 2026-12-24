@@ -17,7 +17,7 @@ test("a stick heading turns and thrusts the ship at any angle in either steering
     engine.setControlMode(mode);
     engine.gameState = "running";
     const ship = engine.createGameObject({ type: "rocket", x: 480, y: 360, shield: 5 });
-    engine.ship = ship;
+    engine.fleet = [ship];
     engine.processInput(PHYSICS_STEP);
     assert.ok(Math.abs(ship.rotation - 0.3) < 1e-9);
     assert.ok(ship.thrusting && ship.fx > 0 && ship.fy < 0);

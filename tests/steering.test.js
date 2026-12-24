@@ -14,15 +14,15 @@ test("ordinary and letter Koules target the living, unshielded ship and never an
       const hunter = engine.createGameObject({ type, upgrade, x: 400, y: 360 });
       engine.createGameObject({ type: "ball_small", upgrade: upgrade ? null : "A", x: 390, y: 360 });
       const ship = engine.createGameObject({ type: "rocket", x: 650, y: 360 });
-      assert.equal(selectKouleTarget(ship), ship);
+      assert.equal(selectKouleTarget({ x: 0, y: 0 }, [ship]), ship);
       engine.updatePhysics(1 / 25);
       assert.ok(hunter.vx > 0, "heads for the ship, not the nearer Koule");
       ship.shield = 1;
-      assert.equal(selectKouleTarget(ship), null);
+      assert.equal(selectKouleTarget({ x: 0, y: 0 }, [ship]), null);
       ship.shield = 0;
       ship.live = false;
-      assert.equal(selectKouleTarget(ship), null);
-      assert.equal(selectKouleTarget(null), null);
+      assert.equal(selectKouleTarget({ x: 0, y: 0 }, [ship]), null);
+      assert.equal(selectKouleTarget({ x: 0, y: 0 }, [null]), null);
     }
   }
 });

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { GameEngine, PHYSICS_STEP, WORLD, OBJECT_RADII, SHIP_COLOR, LETTER_COLORS } from "../src/game/GameEngine.js";
+import { GameEngine, PHYSICS_STEP, WORLD, OBJECT_RADII, PILOT_COLORS, LETTER_COLORS } from "../src/game/GameEngine.js";
 import { WORLD_SCALE } from "../src/game/world.js";
 import { SHIP_OUTLINE } from "../src/game/collisions.js";
 
@@ -91,7 +91,7 @@ test("deaths explode at the object's size and color; a letter return only sparks
   engine.destroyObject(returning, "wall");
   assert.equal(returning.live, true);
   assert.deepEqual(effects, [
-    { kind: "explosion", x: 300, y: 360, radius: OBJECT_RADII.rocket, color: SHIP_COLOR },
+    { kind: "explosion", x: 300, y: 360, radius: OBJECT_RADII.rocket, color: PILOT_COLORS[0] },
     { kind: "explosion", x: 24, y: 300, radius: OBJECT_RADII.ball_large, color: 0xffbf69 },
     { kind: "explosion", x: 12, y: 300, radius: OBJECT_RADII.ball_small, color: LETTER_COLORS.M },
     { kind: "spark", x: 24, y: 500, radius: OBJECT_RADII.ball_large, color: LETTER_COLORS.A },

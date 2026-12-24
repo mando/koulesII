@@ -1,15 +1,15 @@
 /**
- * InputManager.js - Input for the pilot: arrow keys steer and Space brakes, as
- * in the original Koules. Touch controls add a heading of their own.
+ * InputManager.js - Input for the pilots at this computer. Arrow keys steer and
+ * Space brakes, as in the original Koules; a second pilot flies with W A S D
+ * and left Shift. Touch controls give the first pilot a heading of their own.
  */
 
-const CONTROL_KEYS = {
-  up: "ArrowUp",
-  down: "ArrowDown",
-  left: "ArrowLeft",
-  right: "ArrowRight",
-  brake: " ",
-};
+// The second pilot's keys are named by position, so they stay in place on any
+// keyboard layout and while Shift is down.
+const PILOT_KEYS = [
+  { up: "ArrowUp", down: "ArrowDown", left: "ArrowLeft", right: "ArrowRight", brake: " " },
+  { up: "KeyW", down: "KeyS", left: "KeyA", right: "KeyD", brake: "ShiftLeft" },
+];
 
 const idle = () => ({ up: false, down: false, left: false, right: false, brake: false, heading: null });
 const untouched = () => ({ heading: null, brake: false });
@@ -18,8 +18,8 @@ export class InputManager {
   constructor() {
     this.keys = {};
     this.touch = untouched();
-    this.controls = idle();
-    this.reversePresses = 0;
+    this.controls = PILOT_KEYS.map(idle);
+    this.reversePresses = PILOT_KEYS.map(() => 0);
     this.events = new AbortController();
     const options = { signal: this.events.signal };
     document.addEventListener("keydown", this.handleKeyDown.bind(this), options);
@@ -31,24 +31,28 @@ export class InputManager {
     if (this.disabled) return;
     // Keys belong to a focused form control, including an option in an open list.
     if (event.target.closest?.("select, input, textarea, button")) return;
-    const { key } = event;
-    if (Object.values(CONTROL_KEYS).includes(key)) event.preventDefault();
+    const { key, code } = event;
+    if (Object.values(PILOT_KEYS[0]).includes(key)) event.preventDefault();
     // Rotate steering flips once per press of the down key.
-    if (key === CONTROL_KEYS.down && !this.keys[key]) this.reversePresses++;
-    this.keys[key] = true;
+    PILOT_KEYS.forEach(({ down }, pilot) => {
+      if ((key === down || code === down) && !this.keys[down]) this.reversePresses[pilot]++;
+    });
+    this.keys[key] = this.keys[code] = true;
     this.updateControls();
   }
 
   handleKeyUp(event) {
-    this.keys[event.key] = false;
+    this.keys[event.key] = this.keys[event.code] = false;
     this.updateControls();
   }
 
   updateControls() {
     if (this.disabled) return;
-    for (const [control, key] of Object.entries(CONTROL_KEYS)) this.controls[control] = Boolean(this.keys[key]);
-    this.controls.brake ||= this.touch.brake;
-    this.controls.heading = this.touch.heading;
+    PILOT_KEYS.forEach((keys, pilot) => {
+      for (const [control, key] of Object.entries(keys)) this.controls[pilot][control] = Boolean(this.keys[key]);
+    });
+    this.controls[0].brake ||= this.touch.brake;
+    this.controls[0].heading = this.touch.heading;
   }
 
   /** What the fingers ask for: a heading to thrust along, or null, and the brake. */
@@ -58,22 +62,22 @@ export class InputManager {
     this.updateControls();
   }
 
-  consumeReversePresses() {
-    const count = this.reversePresses;
-    this.reversePresses = 0;
+  consumeReversePresses(pilot = 0) {
+    const count = this.reversePresses[pilot];
+    this.reversePresses[pilot] = 0;
     return count;
   }
 
-  getControls() {
-    return this.controls;
+  getControls(pilot = 0) {
+    return this.controls[pilot];
   }
 
   // Forget held keys, for game state changes.
   resetKeys() {
     this.keys = {};
     this.touch = untouched();
-    this.reversePresses = 0;
-    this.controls = idle();
+    this.reversePresses = PILOT_KEYS.map(() => 0);
+    this.controls = PILOT_KEYS.map(idle);
   }
 
   // Temporarily ignore input, for menus.
