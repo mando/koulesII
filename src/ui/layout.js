@@ -40,6 +40,7 @@ export const layout = `
               <p id="start-bonus" class="start-bonus hidden" aria-live="polite"></p>
             </div>
             <div id="room-panel" class="hidden">
+              <p id="room-open" class="hidden">This is an open game. Anyone can find it and join.</p>
               <p>Friends can join any time with the code <strong id="room-code-shown"></strong> or this link.</p>
               <div class="score-entry">
                 <input id="room-link" type="text" readonly aria-label="Link to this game">
@@ -56,6 +57,7 @@ export const layout = `
               <button id="show-together" class="secondary-button">Play together</button>
               <button id="show-scores" class="secondary-button">High scores</button>
             </div>
+            <div class="when-idle"><button id="show-open-games" class="open-games-hint hidden"></button></div>
             <div class="button-row when-paused">
               <button id="restart-sector" class="secondary-button touch-only">Restart · −1 ship</button>
               <button id="quit-game" class="secondary-button return-menu">Main menu</button>
@@ -85,8 +87,16 @@ export const layout = `
             <h2 id="together-title">Play together</h2>
             <button id="start-crew" class="secondary-button keyboard-only">Two players, one keyboard</button>
             <div id="online-options">
-              <p class="online-notice">Online, your browsers connect directly to each other. That lets everyone in the room see each other’s IP address, so play with people you know.</p>
-              <button id="host-room" class="secondary-button">Start an online game</button>
+              <div id="open-games" class="hidden">
+                <h3 class="setting-label">PLAYING NOW</h3>
+                <p id="no-open-games">No open games right now. Start one!</p>
+                <ul id="open-games-list" class="open-games-list"></ul>
+              </div>
+              <div class="button-row">
+                <button id="host-open" class="secondary-button">New open game</button>
+                <button id="host-private" class="secondary-button">New private game</button>
+              </div>
+              <p class="online-notice">Anyone can find and join an open game. A private game needs your link or code. Browsers connect directly, so everyone in a game can see each other’s IP address.</p>
               <form id="join-form" class="score-entry">
                 <input id="room-code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="Room code" aria-label="Room code or link">
                 <button id="join-room" class="secondary-button">Join</button>
@@ -124,7 +134,7 @@ export const layout = `
             </tbody></table>
             <p class="manual-notes keyboard-only"><kbd>Esc</kbd> Pause / resume &nbsp; <kbd>R</kbd> Restart sector* &nbsp; <kbd>?</kbd> Debug stats<br><small>*Costs one ship. With two players, restart from the pause menu.</small></p>
             <p class="manual-notes keyboard-only"><strong>Two players</strong> share one keyboard, one score, and ten ships. Expect more balls. A wrecked pilot flies again while a spare ship is left.</p>
-            <p class="manual-notes"><strong>Online</strong>, up to five fly together, each on their own device, sharing one supply of ships. Friends can join a game at any time and bring five more ships; the next sector grows to match. The host picks the starting sector and difficulty. Anyone can pause, resume, or start the next sector.</p>
+            <p class="manual-notes"><strong>Online</strong>, up to five fly together, each on their own device, sharing one supply of ships. Join an open game from the list, or a private one with its link or code. Others can join at any time and bring five more ships; the next sector grows to match. The host picks the starting sector and difficulty. Anyone can pause, resume, or start the next sector.</p>
             <p class="manual-notes">Balls: 5 / 10 points at a wall, 10 / 20 in a hole, 1 per bump. Bumps stop paying after 150 points a sector. A cleared sector pays 100 + 20 per ship left, then returns two ships for each pilot, up to five each. Each ship is shielded until it thrusts. Lose them all and the game is over. Starting at a later sector pays a bonus once you clear it. Black holes pull ships and balls that come close and absorb them on contact.</p>
             <p class="manual-notes">New threats arrive with a transmission: holes (sector 7), heavy balls (14), magnetic holes (21), spit (32), thieves (42), inspectors (71), lunatics (82), and the Applepolisher (100). Reinforcements appear in warning rings after the countdown.</p>
             <button class="secondary-button back-to-menu">← Back</button>

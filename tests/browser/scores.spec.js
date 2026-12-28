@@ -25,6 +25,9 @@ const loseGame = (page, score) => page.evaluate((score) => {
   engine.destroyObject(engine.ship, "wall");
 }, score);
 
+/** What a page sent, apart from asking which online games are open. */
+const sent = ({ requests }) => requests.filter((request) => request !== "GET /api/rooms");
+
 test("a finished game can be posted, seen on its board, and removed, and nothing is sent before that", async ({ page, scores }) => {
   scores.store.add({ mode: "solo", difficulty: "medium", names: ["<b>Bo</b>"], score: 900, sector: 4 }, "2026-12-01");
   await openMenu(page);
@@ -33,14 +36,14 @@ test("a finished game can be posted, seen on its board, and removed, and nothing
   await expect(page.locator("#score-form")).toBeVisible();
   // Enter still flies again, and a phone's keyboard stays closed.
   await expect(page.locator("#fly-again")).toBeFocused();
-  expect(scores.requests).toEqual([]);
+  expect(sent(scores)).toEqual([]);
 
   await page.locator("#score-post").click();
   await expect(page.locator("#score-message")).toHaveText("Type a name first.");
   await page.locator("#score-name").fill("  Ada ");
   await page.locator("#score-name").press("Enter");
   await expect(page.locator("#score-message")).toHaveText("You’re number 2 on this board.");
-  expect(scores.requests).toEqual(["POST /api/scores"]);
+  expect(sent(scores)).toEqual(["POST /api/scores"]);
   await expect(page.locator("#game-over")).toBeVisible();
 
   await page.getByRole("button", { name: "See the board" }).click();
@@ -116,5 +119,5 @@ test("finishing the mission offers to post, and a scoreless game does not", asyn
     engine.emit("missionComplete", { ...engine.snapshot(), score: 9000, level: 100, sectorBonus: 100, shipBonus: 0 });
   });
   await expect(page.locator("#mission-complete #score-form")).toBeVisible();
-  expect(scores.requests).toEqual([]);
+  expect(sent(scores)).toEqual([]);
 });

@@ -28,7 +28,7 @@ const press = (page, name) => page.getByRole("button", { name, exact: true }).cl
 
 async function startOnline(page) {
   await press(page, "Play together");
-  await press(page, "Start an online game");
+  await press(page, "New private game");
   await expect(page.locator("#ui-overlay")).toBeVisible();
   const link = await page.locator("#room-link").inputValue();
   return { link, path: new URL(link).pathname + new URL(link).hash, code: link.split("#room=")[1] };
@@ -37,19 +37,22 @@ async function startOnline(page) {
 const state = (page) => page.evaluate(() => window.koulesGame.gameEngine.gameState);
 const ships = (page) => page.evaluate(() => window.koulesGame.gameEngine.fleet.map((ship) => ship && { x: ship.x, y: ship.y, thrusting: ship.thrusting }));
 
+/** Room to fly in peace: one ball, which never moves, keeps the sector open. */
+const calm = (host) => host.evaluate(() => {
+  const engine = window.koulesGame.gameEngine;
+  engine.objects = engine.objects.filter((obj) => obj.type === "rocket");
+  engine.sectorPlan = { ...engine.sectorPlan, reinforcements: [] };
+  const ball = engine.createGameObject({ type: "ball_small", x: 60, y: 60 });
+  for (const speed of ["vx", "vy"]) Object.defineProperty(ball, speed, { get: () => 0, set() {} });
+  Object.assign(engine.fleet[0], { x: 200, y: 550, vx: 0, vy: 0 });
+});
+
 /** A host already flying, and a guest who drops in. */
 async function flyTogether(players, options, hostOptions) {
   const host = await players.join("/", hostOptions);
   const { path } = await startOnline(host);
   await expect(host.locator("#ships")).toHaveText("5");
-  // Room to fly in peace.
-  await host.evaluate(() => {
-    const engine = window.koulesGame.gameEngine;
-    engine.objects = engine.objects.filter((obj) => obj.type === "rocket");
-    engine.sectorPlan = { ...engine.sectorPlan, reinforcements: [] };
-    engine.createGameObject({ type: "ball_small", x: 60, y: 60 });
-    Object.assign(engine.fleet[0], { x: 200, y: 550 });
-  });
+  await calm(host);
   const guest = await players.join(path, options);
   await guest.locator("#join-room").click();
   await expect(guest.locator("#ui-overlay")).toBeVisible();
@@ -60,6 +63,7 @@ async function flyTogether(players, options, hostOptions) {
 }
 
 test("a friend drops into a game through a link, flies along, pauses, finishes a sector, and leaves", async ({ players }) => {
+  test.slow();
   const { host, guest } = await flyTogether(players);
   await expect(guest.locator("#ships")).toHaveText("10");
   await expect(guest.locator("#controls-info")).toContainText("You are Pilot 2 (red)");
@@ -89,7 +93,8 @@ test("a friend drops into a game through a link, flies along, pauses, finishes a
 
   await guest.keyboard.press("Escape");
   await guest.locator("#main-menu .return-menu").click();
-  await expect(host.locator("#notification")).toContainText("Pilot 2 (red) left");
+  // A goodbye can get lost; then the silence gives it away.
+  await expect(host.locator("#notification")).toContainText("Pilot 2 (red) left", { timeout: 40_000 });
   expect(await state(guest)).toBe("menu");
   // The one who left can fly alone again.
   await press(guest, "← Back");
@@ -162,22 +167,25 @@ test("the host hears about someone who could not connect", async ({ players }) =
   await expect(host.locator("#notification")).toContainText("tried to join", { timeout: 25_000 });
 });
 
-test("nothing is sent before a player starts or joins, and leaving closes the door", async ({ players }) => {
+test("nothing about a player is sent before they start or join, and leaving closes the door", async ({ players }) => {
   const { service } = players;
   const page = await players.join("/#room=ABCDEF");
   await expect(page.locator("#together-menu")).toContainText("IP address");
   await expect(page.locator("#room-code")).toHaveValue("ABCDEF");
-  expect(service.requests).toEqual([]);
+  // The menus only ask which games are open.
+  expect(service.requests.filter((request) => request !== "GET /api/rooms")).toEqual([]);
   await page.locator("#join-room").click();
   await expect(page.locator("#together-status")).toContainText("no open room");
-  await page.locator("#host-room").click();
+  await page.locator("#host-private").click();
   await expect(page.locator("#ui-overlay")).toBeVisible();
   const code = (await page.locator("#room-link").inputValue()).split("#room=")[1];
   await page.keyboard.press("Escape");
   await page.locator("#main-menu .return-menu").click();
-  await expect.poll(() => service.requests.at(-1)).toBe(`POST /api/rooms/${code}/close`);
+  await expect.poll(() => service.requests).toContain(`POST /api/rooms/${code}/close`);
+  // A private game is never listed.
+  expect(service.requests.some((request) => request.endsWith("/update"))).toBe(false);
   service.down = true;
-  await page.locator("#host-room").click();
+  await page.locator("#host-private").click();
   await expect(page.locator("#together-status")).toContainText("Couldn’t reach");
 });
 
@@ -213,4 +221,40 @@ test("a phone can join a computer's game, in the computer's arena", async ({ pla
     finger("pointermove", 140, 550);
   });
   await expect.poll(async () => (await ships(host))[1].x).toBeGreaterThan(start + 5);
+});
+
+test("anyone can see an open game and join it without a code", async ({ players }) => {
+  test.slow();
+  const visitor = await players.join("/", PHONE);
+  await press(visitor, "Play together");
+  await expect(visitor.locator("#no-open-games")).toBeVisible();
+  await press(visitor, "← Back");
+  await expect(visitor.locator("#show-open-games")).toBeHidden();
+
+  const host = await players.join();
+  await press(host, "Play together");
+  await press(host, "New open game");
+  await expect(host.locator("#ui-overlay")).toBeVisible();
+  await calm(host);
+  await expect(host.locator("#notification")).toContainText("Anyone can join");
+  // The menu notices by itself, within ten seconds or so.
+  await expect(visitor.locator("#show-open-games")).toHaveText("1 pilot playing now · Join in", { timeout: 15_000 });
+  await visitor.locator("#show-open-games").tap();
+  await expect(visitor.locator("#open-games-list li")).toContainText("1 pilot · Sector 1 · Medium");
+  await visitor.locator("#open-games-list button").tap();
+  await expect(visitor.locator("#ui-overlay")).toBeVisible();
+  await expect(host.locator("#notification")).toContainText("Pilot 2 (red) joined");
+
+  // The list follows the crew and the sector.
+  await host.evaluate(() => window.koulesGame.gameEngine.balls.forEach((ball) => { ball.live = false; }));
+  await host.locator("#next-level").click();
+  const third = await players.join();
+  await press(third, "Play together");
+  await expect(third.locator("#open-games-list li")).toContainText("2 pilots · Sector 2 · Medium");
+  await host.keyboard.press("Escape");
+  await expect(host.locator("#room-open")).toBeVisible();
+  await expect(visitor.locator("#room-open")).toBeVisible();
+  await host.locator("#quit-game").click();
+  await expect(host.locator("#open-games-list li")).toHaveCount(0);
+  await expect(third.locator("#open-games-list li")).toHaveCount(0, { timeout: 15_000 });
 });

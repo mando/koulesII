@@ -22,6 +22,7 @@ export class MenuSystem {
     document.getElementById("replay-opening").classList.toggle("hidden", Boolean(this.game.online));
     document.getElementById("ui-overlay").classList.add("hidden");
     this.currentMenu = id;
+    this.game.lobby?.refreshGames();
     // Focus the panel's main control, or the first one the player can see.
     const menu = document.getElementById(id);
     const controls = [...menu.querySelectorAll("[data-autofocus]"), ...menu.querySelectorAll("button, select, input")];

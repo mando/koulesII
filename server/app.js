@@ -17,9 +17,10 @@ export function createApp(store, { now = () => Date.now(), postsPerMinute = POST
   const takeJoin = rateLimit(JOINS_PER_MINUTE, now, "Too many players at once. Try again in a minute.");
 
   async function handleRoom(request, path, gone) {
+    if (path === "" && request.method === "GET") return rooms.list();
     if (request.method !== "POST") throw new HttpError(404, "Not found.");
     const body = await readJson(request, MAX_ROOM_BODY) ?? {};
-    const [, code, action] = path.match(/^\/([A-Z0-9]{1,12})\/(join|wait|answer|close)$/) ?? [];
+    const [, code, action] = path.match(/^\/([A-Z0-9]{1,12})\/(join|wait|answer|update|close)$/) ?? [];
     if (path === "") {
       takeRoom();
       return rooms.create();
@@ -30,6 +31,7 @@ export function createApp(store, { now = () => Date.now(), postsPerMinute = POST
     }
     if (action === "wait") return rooms.waitForGuests(code, body.key, gone);
     if (action === "answer") return rooms.answer(code, body.key, body.id, body);
+    if (action === "update") return rooms.update(code, body.key, body.game);
     if (action === "close") return rooms.close(code, body.key);
     throw new HttpError(404, "Not found.");
   }
