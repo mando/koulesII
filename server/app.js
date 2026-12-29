@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { readEntry, isBoard } from "../src/game/scoreEntry.js";
+import { cleanName, readEntry, isBoard } from "../src/game/scoreEntry.js";
 import { HttpError, rateLimit, readJson } from "./http.js";
 import { isBlocked } from "./names.js";
 import { Rooms } from "./rooms.js";
@@ -23,7 +23,9 @@ export function createApp(store, { now = () => Date.now(), postsPerMinute = POST
     const [, code, action] = path.match(/^\/([A-Z0-9]{1,12})\/(join|wait|answer|update|close)$/) ?? [];
     if (path === "") {
       takeRoom();
-      return rooms.create();
+      const name = cleanName(body.name);
+      if (isBlocked(name)) throw new HttpError(422, "Please pick another name.");
+      return rooms.create(name);
     }
     if (action === "join") {
       takeJoin();

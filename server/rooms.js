@@ -36,14 +36,15 @@ export class Rooms {
     this.rooms = new Map();
   }
 
-  create() {
+  /** Opens a room. The host's pilot name comes only with a game to be listed. */
+  create(name = "") {
     this.sweep();
     if (this.rooms.size >= MAX_ROOMS) throw new HttpError(503, "Every room is taken. Try again later.");
     let code;
     do code = Array.from({ length: CODE_LENGTH }, () => CODE_LETTERS[randomInt(CODE_LETTERS.length)]).join("");
     while (this.rooms.has(code));
     const key = randomBytes(16).toString("hex");
-    this.rooms.set(code, { key, seen: this.now(), guests: new Map(), nextGuest: 1, knock: null, waiting: 0, game: null });
+    this.rooms.set(code, { key, seen: this.now(), guests: new Map(), nextGuest: 1, knock: null, waiting: 0, game: null, name });
     return { code, key };
   }
 
@@ -59,7 +60,7 @@ export class Rooms {
   /** The open games whose hosts are there, newest first. */
   list() {
     const here = (room) => room.waiting > 0 || this.now() - room.seen <= PRESENT_SECONDS * 1000;
-    const games = [...this.rooms].filter(([, room]) => room.game && here(room)).map(([code, room]) => ({ code, ...room.game }));
+    const games = [...this.rooms].filter(([, room]) => room.game && here(room)).map(([code, room]) => ({ code, name: room.name, ...room.game }));
     return { games: games.reverse().slice(0, MAX_LISTED) };
   }
 

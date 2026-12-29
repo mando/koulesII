@@ -1,5 +1,6 @@
 import { MAX_CREW } from "../game/GameEngine.js";
 import { readCode } from "../game/roomCode.js";
+import { cleanName } from "../game/scoreEntry.js";
 import { GuestSession } from "../net/GuestSession.js";
 import { HostSession } from "../net/HostSession.js";
 import { Peer } from "../net/Peer.js";
@@ -8,6 +9,7 @@ import { answerGuest, closeRoom, createRoom, joinRoom, listGame, listGames, wait
 const $ = (id) => document.getElementById(id);
 const spaced = (code) => `${code.slice(0, 3)} ${code.slice(3)}`;
 const PILOT_NAMES = ["blue", "red", "green", "yellow", "violet"];
+const gameName = (host) => host ? `${host}’s game` : "Online game";
 export const pilotName = (pilot) => `Pilot ${pilot + 1} (${PILOT_NAMES[pilot]})`;
 const REFUSALS = { full: "That game is full." };
 // How long to keep knocking when the host does not answer.
@@ -36,6 +38,8 @@ export class OnlineLobby {
       const { code } = event.target.closest("button")?.dataset ?? {};
       if (code) this.join(code);
     }, options);
+    // The name used for high scores is a good first guess.
+    $("pilot-name").value = game.settings.pilotName || game.scoreBoard.posted.name;
     this.listTimer = setInterval(() => this.refreshGames(), LIST_MS);
     document.addEventListener("visibilitychange", () => this.refreshGames(), options);
     $("join-form").addEventListener("submit", (event) => {
@@ -80,17 +84,21 @@ export class OnlineLobby {
     $("show-open-games").classList.toggle("hidden", !games?.length);
     const pilots = games?.reduce((sum, game) => sum + game.pilots, 0);
     $("show-open-games").textContent = `${pilots} ${pilots === 1 ? "pilot" : "pilots"} playing now · Join in`;
-    $("open-games-list").replaceChildren(...(games ?? []).map(({ code, pilots, sector, difficulty }) => {
+    $("open-games-list").replaceChildren(...(games ?? []).map(({ code, name, pilots, sector, difficulty }) => {
       const row = document.createElement("li");
       const about = document.createElement("span");
-      about.textContent = `${pilots} ${pilots === 1 ? "pilot" : "pilots"} · Sector ${sector} · ${sentenceCase(difficulty)}`;
+      const title = document.createElement("strong");
+      title.textContent = gameName(cleanName(name));
+      const details = document.createElement("small");
+      details.textContent = `${pilots} ${pilots === 1 ? "pilot" : "pilots"} · Sector ${sector} · ${sentenceCase(difficulty)}`;
+      about.append(title, details);
       const button = document.createElement("button");
       button.className = "secondary-button";
       const full = pilots >= MAX_CREW;
       button.textContent = full ? "Full" : "Join";
       button.disabled = full || this.isBusy;
       button.dataset.code = code;
-      button.setAttribute("aria-label", full ? "This game is full" : `Join the game in sector ${sector}`);
+      button.setAttribute("aria-label", `${title.textContent}: ${full ? "full" : "join"}`);
       row.append(about, button);
       return row;
     }));
@@ -130,27 +138,36 @@ export class OnlineLobby {
   }
 
   async host({ open }) {
+    const name = cleanName($("pilot-name").value);
+    if (!name) {
+      this.say("Type your pilot name first.");
+      $("pilot-name").focus();
+      return;
+    }
+    $("pilot-name").value = name;
+    this.game.saveSettings({ pilotName: name });
     const signal = this.begin();
     this.busy(true);
     this.say("Starting a game…");
     try {
-      const room = await createRoom(signal);
+      const listedAs = open ? name : "";
+      const room = await createRoom(listedAs, signal);
       if (signal.aborted) {
         closeRoom(room);
         return;
       }
       this.session = new HostSession({
-        engine: this.game.gameEngine, open,
+        engine: this.game.gameEngine, name, open,
         onSector: () => this.advertise(),
         onRoster: (pilots) => {
-          this.showRoster(pilots, 0, open);
+          this.showRoster(pilots, 0, { name, open });
           this.advertise();
         },
         onRequest: (action) => this.game.handleRequest(action),
       });
       this.game.online = this.session;
       this.openRoom(room);
-      this.showRoster([0], 0, open);
+      this.showRoster([0], 0, { name, open });
       this.game.launchOnline();
       this.game.notify(`${open ? "Anyone" : "Friends"} can join · code ${spaced(room.code)}`);
       this.greet(this.session, signal);
@@ -197,7 +214,7 @@ export class OnlineLobby {
         await new Promise((resolve) => setTimeout(resolve, 2000));
         // The service restarted and forgot the room, so open another.
         if (error.status === 404 && !signal.aborted) {
-          const room = await createRoom(signal).catch(() => null);
+          const room = await createRoom(session.open ? session.name : "", signal).catch(() => null);
           if (room && signal.aborted) closeRoom(room);
           else if (room) {
             this.openRoom(room);
@@ -274,10 +291,10 @@ export class OnlineLobby {
     const { game } = this;
     this.session = new GuestSession({
       peer, inputManager: game.inputManager, audioManager: game.audioManager,
-      onRoster: (pilots, you, current, open) => {
+      onRoster: (pilots, you, { code: current, name, open }) => {
         // The code changes if the service had to start over.
         if (readCode(current)) this.showCode(readCode(current));
-        this.showRoster(pilots, you, open);
+        this.showRoster(pilots, you, { name: cleanName(name), open: open === true });
       },
       onRefused: (reason) => game.leaveOnline(REFUSALS[reason] ?? "The host turned you away."),
       onSector: () => game.enterOnlineSector(),
@@ -293,7 +310,8 @@ export class OnlineLobby {
     this.session.start();
   }
 
-  showRoster(pilots, you, open) {
+  showRoster(pilots, you, { name, open }) {
+    $("room-name").textContent = gameName(name);
     $("room-open").classList.toggle("hidden", !open);
     const before = this.pilots;
     this.pilots = pilots;
@@ -301,7 +319,7 @@ export class OnlineLobby {
       const row = document.createElement("li");
       row.className = `pilot-${pilot + 1}`;
       const notes = [pilot === you && "you", pilot === 0 && "host"].filter(Boolean);
-      row.textContent = pilotName(pilot) + (notes.length ? ` · ${notes.join(", ")}` : "");
+      row.textContent = (pilot === 0 && name ? `${name} (${PILOT_NAMES[0]})` : pilotName(pilot)) + (notes.length ? ` · ${notes.join(", ")}` : "");
       return row;
     }));
     this.showInvitation(true);

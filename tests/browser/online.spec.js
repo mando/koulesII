@@ -29,6 +29,7 @@ const press = (page, name) => page.getByRole("button", { name, exact: true }).cl
 
 async function startOnline(page) {
   await press(page, "Play together");
+  await page.locator("#pilot-name").fill("Ada");
   await press(page, "New private game");
   await expect(page.locator("#ui-overlay")).toBeVisible();
   const link = await page.locator("#room-link").inputValue();
@@ -155,6 +156,7 @@ test("someone who arrives after a game over flies in the next game", async ({ pl
 test("the host hears about someone who could not connect", async ({ players }) => {
   const host = await players.join();
   const { path } = await startOnline(host);
+  await calm(host);
   const blocked = await players.join(path);
   // Hanging up on the answer is like a network that blocks direct connections.
   await blocked.evaluate(() => {
@@ -177,12 +179,16 @@ test("nothing about a player is sent before they start or join, and leaving clos
   expect(service.requests.filter((request) => request !== "GET /api/rooms")).toEqual([]);
   await page.locator("#join-room").click();
   await expect(page.locator("#together-status")).toContainText("no open room");
+  await page.locator("#pilot-name").fill("Secret");
   await page.locator("#host-private").click();
   await expect(page.locator("#ui-overlay")).toBeVisible();
   const code = (await page.locator("#room-link").inputValue()).split("#room=")[1];
   await page.keyboard.press("Escape");
   await page.locator("#main-menu .return-menu").click();
   await expect.poll(() => service.requests).toContain(`POST /api/rooms/${code}/close`);
+  // The name is remembered, but a private game's stays between its players.
+  await expect(page.locator("#pilot-name")).toHaveValue("Secret");
+  expect(service.bodies.join()).not.toContain("Secret");
   // A private game is never listed.
   expect(service.requests.some((request) => request.endsWith("/update"))).toBe(false);
   service.down = true;
@@ -234,6 +240,14 @@ test("anyone can see an open game and join it without a code", async ({ players 
 
   const host = await players.join();
   await press(host, "Play together");
+  // A game needs its pilot's name.
+  await press(host, "New open game");
+  await expect(host.locator("#together-status")).toHaveText("Type your pilot name first.");
+  await expect(host.locator("#pilot-name")).toBeFocused();
+  await host.locator("#pilot-name").fill("H1tler");
+  await press(host, "New open game");
+  await expect(host.locator("#together-status")).toHaveText("Please pick another name.");
+  await host.locator("#pilot-name").fill(" Grace <b> ");
   await press(host, "New open game");
   await expect(host.locator("#ui-overlay")).toBeVisible();
   await calm(host);
@@ -241,7 +255,7 @@ test("anyone can see an open game and join it without a code", async ({ players 
   // The menu notices by itself, within ten seconds or so.
   await expect(visitor.locator("#show-open-games")).toHaveText("1 pilot playing now · Join in", { timeout: 15_000 });
   await visitor.locator("#show-open-games").tap();
-  await expect(visitor.locator("#open-games-list li")).toContainText("1 pilot · Sector 1 · Medium");
+  await expect(visitor.locator("#open-games-list li")).toHaveText("Grace <b>’s game1 pilot · Sector 1 · MediumJoin");
   await visitor.locator("#open-games-list button").tap();
   await expect(visitor.locator("#ui-overlay")).toBeVisible();
   await expect(host.locator("#notification")).toContainText("Pilot 2 (red) joined");
@@ -255,6 +269,8 @@ test("anyone can see an open game and join it without a code", async ({ players 
   await host.keyboard.press("Escape");
   await expect(host.locator("#room-open")).toBeVisible();
   await expect(visitor.locator("#room-open")).toBeVisible();
+  await expect(visitor.locator("#room-name")).toHaveText("Grace <b>’s game");
+  await expect(visitor.locator("#room-pilots li")).toHaveText(["Grace <b> (blue) · host", "Pilot 2 (red) · you"]);
   await host.locator("#quit-game").click();
   await expect(host.locator("#open-games-list li")).toHaveCount(0);
   await expect(third.locator("#open-games-list li")).toHaveCount(0, { timeout: 15_000 });

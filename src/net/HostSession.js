@@ -15,9 +15,9 @@ const REQUESTS = new Set(["pause", "resume", "next", "again"]);
 export class HostSession {
   isHost = true;
 
-  constructor({ engine, open = false, now = () => performance.now(), onRoster = () => {}, onRequest = () => {}, onSector = () => {} }) {
+  constructor({ engine, name = "", open = false, now = () => performance.now(), onRoster = () => {}, onRequest = () => {}, onSector = () => {} }) {
     // Anyone can find and join an open game.
-    Object.assign(this, { engine, open, now, onRoster, onRequest, onSector });
+    Object.assign(this, { engine, name, open, now, onRoster, onRequest, onSector });
     this.code = null;
     this.guests = [];
     this.flying = false;
@@ -125,9 +125,9 @@ export class HostSession {
   }
 
   shareRoster() {
-    const { pilots, code, open } = this;
+    const { pilots, code, name, open } = this;
     const crew = this.engine.crewSize;
-    for (const guest of this.guests) guest.peer.send({ type: "roster", pilots, you: guest.pilot, crew, code, open });
+    for (const guest of this.guests) guest.peer.send({ type: "roster", pilots, you: guest.pilot, crew, code, name, open });
     this.onRoster(pilots);
   }
 

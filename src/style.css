@@ -574,6 +574,32 @@ h2 {
   margin: 4px 0;
   text-align: center;
 }
+.open-games-list strong,
+.open-games-list small {
+  display: block;
+}
+.open-games-list small {
+  margin-top: 3px;
+  color: #90a8b9;
+  font-size: 10px;
+}
+.room-name {
+  margin: 0 0 8px;
+  color: #dcebf6;
+  font-size: 16px;
+  font-weight: 400;
+}
+.pilot-name input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 10px;
+  border: 1px solid #314757;
+  border-radius: 4px;
+  background: #101f2c;
+  color: #e0edf4;
+  font: inherit;
+  font-size: 13px;
+}
 .room-pilots {
   margin: 12px 0;
   padding: 0;
@@ -1146,6 +1172,7 @@ kbd:first-child {
   /* Browsers zoom in on fields with text under 16px. */
   .soundtrack-picker select,
   .sector-stepper input,
+  .pilot-name input,
   .score-entry input {
     font-size: 16px;
   }

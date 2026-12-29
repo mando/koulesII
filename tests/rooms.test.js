@@ -84,16 +84,17 @@ test("a guest who hangs up is forgotten, and a host who hangs up misses nobody",
   assert.deepEqual((await joining).body, { refused: "full" });
 });
 
-test("only open games are listed, with nothing but their code, pilots, sector, and difficulty", async (t) => {
+test("only open games are listed, with nothing but their code, name, pilots, sector, and difficulty", async (t) => {
   const { post, list } = await serve(t);
   const { body: secret } = await post("");
-  const { body: open } = await post("");
+  const { body: open } = await post("", { name: "  Ada\u200b  Lovelace the first " });
   assert.deepEqual(await list(), []);
   const game = { pilots: 1, sector: 3, difficulty: "medium" };
   assert.equal((await post(`/${open.code}/update`, { key: open.key, game: { ...game, name: "extra" } })).status, 200);
-  assert.deepEqual(await list(), [{ code: open.code, ...game }]);
+  assert.deepEqual(await list(), [{ code: open.code, name: "Ada Lovelace", ...game }]);
   await post(`/${open.code}/update`, { key: open.key, game: { ...game, pilots: 5 } });
   assert.equal((await list())[0].pilots, 5);
+  assert.equal((await post("", { name: "h1tler" })).status, 422);
   assert.equal((await post(`/${secret.code}/update`, { key: open.key, game })).status, 404);
   for (const bad of [undefined, null, 5, {}, { ...game, pilots: 6 }, { ...game, sector: 0 }, { ...game, sector: "3" }, { ...game, difficulty: "constructor" }]) {
     assert.equal((await post(`/${open.code}/update`, { key: open.key, game: bad })).status, 400);

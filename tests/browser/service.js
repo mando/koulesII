@@ -7,10 +7,11 @@ export async function startService() {
   const server = createApp(store);
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const service = {
-    store, requests: [], down: false,
+    store, requests: [], bodies: [], down: false,
     serve: (page) => page.route("**/api/**", async (route) => {
       const { pathname, search } = new URL(route.request().url());
       service.requests.push(`${route.request().method()} ${pathname}${search}`);
+      service.bodies.push(route.request().postData() ?? "");
       if (service.down) return route.abort();
       try {
         const response = await route.fetch({ url: `http://127.0.0.1:${server.address().port}${pathname}${search}`, timeout: 40_000 });

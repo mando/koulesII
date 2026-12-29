@@ -40,6 +40,7 @@ export const layout = `
               <p id="start-bonus" class="start-bonus hidden" aria-live="polite"></p>
             </div>
             <div id="room-panel" class="hidden">
+              <h3 id="room-name" class="room-name"></h3>
               <p id="room-open" class="hidden">This is an open game. Anyone can find it and join.</p>
               <p>Friends can join any time with the code <strong id="room-code-shown"></strong> or this link.</p>
               <div class="score-entry">
@@ -91,11 +92,13 @@ export const layout = `
                 <p id="no-open-games">No open games right now. Start one!</p>
                 <ul id="open-games-list" class="open-games-list"></ul>
               </div>
+              <label class="pilot-name"><span class="setting-label">YOUR PILOT NAME <span class="setting-hint">· NAMES YOUR GAME</span></span>
+                <input id="pilot-name" type="text" maxlength="12" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done"></label>
               <div class="button-row">
-                <button id="host-open" class="secondary-button">New open game</button>
+                <button id="host-open" class="secondary-button" data-autofocus>New open game</button>
                 <button id="host-private" class="secondary-button">New private game</button>
               </div>
-              <p class="online-notice">Anyone can find and join an open game. A private game needs your link or code. Browsers connect directly, so everyone in a game can see each other’s IP address.</p>
+              <p class="online-notice">Anyone can see your pilot name and join an open game. A private game needs your link or code. Browsers connect directly, so everyone in a game can see each other’s IP address.</p>
               <form id="join-form" class="score-entry">
                 <input id="room-code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="Room code" aria-label="Room code or link">
                 <button id="join-room" class="secondary-button">Join</button>

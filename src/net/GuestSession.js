@@ -36,7 +36,7 @@ export class GuestSession {
     if (message.type === "roster") {
       if (!Array.isArray(message.pilots)) return;
       if (isWhole(message.crew, 1, MAX_CREW)) engine.setCrew(message.crew);
-      this.onRoster(message.pilots.filter((pilot) => isWhole(pilot, 0, MAX_CREW - 1)), message.you, message.code, message.open === true);
+      this.onRoster(message.pilots.filter((pilot) => isWhole(pilot, 0, MAX_CREW - 1)), message.you, message);
     } else if (message.type === "refused") {
       this.onRefused(message.reason);
     } else if (message.type === "sector") {

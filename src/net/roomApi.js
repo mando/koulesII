@@ -25,8 +25,9 @@ async function call(path, body, signal, method = "POST") {
   return result;
 }
 
-export const createRoom = (signal) => call("", {}, signal);
-/** The open games, as { code, pilots, sector, difficulty }. */
+/** Opens a room. Only a game to be listed sends its host's name. */
+export const createRoom = (name, signal) => call("", name ? { name } : {}, signal);
+/** The open games, as { code, name, pilots, sector, difficulty }. */
 export const listGames = (signal) => call("", undefined, signal, "GET");
 /** Lists a game for anyone to join. Private games never call this. */
 export const listGame = ({ code, key }, game) => call(`/${code}/update`, { key, game });
