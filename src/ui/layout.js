@@ -92,13 +92,13 @@ export const layout = `
                 <p id="no-open-games">No open games right now. Start one!</p>
                 <ul id="open-games-list" class="open-games-list"></ul>
               </div>
-              <label class="pilot-name"><span class="setting-label">YOUR PILOT NAME <span class="setting-hint">· NAMES YOUR GAME</span></span>
+              <label class="pilot-name"><span class="setting-label">YOUR PILOT NAME <span class="setting-hint">· SHOWN TO OTHER PLAYERS</span></span>
                 <input id="pilot-name" type="text" maxlength="12" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done"></label>
               <div class="button-row">
                 <button id="host-open" class="secondary-button" data-autofocus>New open game</button>
                 <button id="host-private" class="secondary-button">New private game</button>
               </div>
-              <p class="online-notice">Anyone can see your pilot name and join an open game. A private game needs your link or code. Browsers connect directly, so everyone in a game can see each other’s IP address.</p>
+              <p class="online-notice">Anyone can see and join an open game, which is listed under your name. A private game needs your link or code. Browsers connect directly, so everyone in a game can see each other’s name and IP address.</p>
               <form id="join-form" class="score-entry">
                 <input id="room-code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="Room code" aria-label="Room code or link">
                 <button id="join-room" class="secondary-button">Join</button>
@@ -182,7 +182,7 @@ export const layout = `
   </main>`;
 
 const ownKeys = "<kbd>↑ ← ↓ →</kbd> Steer <kbd>Space</kbd> Brake";
-export const onlineHint = (pilot, name) => `<span class="pilot-${pilot + 1}">You are ${name}</span> ${ownKeys}`;
+export const onlineHint = (pilot) => `<span class="pilot-${pilot + 1}"></span> ${ownKeys}`;
 
 export const CONTROL_HINTS = {
   direct: "<kbd>↑ ← ↓ →</kbd> Steer + thrust <kbd>Space</kbd> Brake",

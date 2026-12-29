@@ -1,5 +1,6 @@
 import { MAX_CREW } from "../game/GameEngine.js";
 import { readCode } from "../game/roomCode.js";
+import { safeName } from "../game/names.js";
 import { cleanName } from "../game/scoreEntry.js";
 import { GuestSession } from "../net/GuestSession.js";
 import { HostSession } from "../net/HostSession.js";
@@ -8,12 +9,14 @@ import { answerGuest, closeRoom, createRoom, joinRoom, listGame, listGames, wait
 
 const $ = (id) => document.getElementById(id);
 const spaced = (code) => `${code.slice(0, 3)} ${code.slice(3)}`;
-const PILOT_NAMES = ["blue", "red", "green", "yellow", "violet"];
+const COLORS = ["blue", "red", "green", "yellow", "violet"];
 const gameName = (host) => host ? `${host}’s game` : "Online game";
-export const pilotName = (pilot) => `Pilot ${pilot + 1} (${PILOT_NAMES[pilot]})`;
+const describePilot = (pilot, name) => `${name || `Pilot ${pilot + 1}`} (${COLORS[pilot]})`;
 const REFUSALS = { full: "That game is full." };
 // How long to keep knocking when the host does not answer.
 const KNOCK_MS = 3 * 60_000;
+// How long to wait for a new guest to say their name.
+const HELLO_MS = 1500;
 // How often the menus check for open games.
 const LIST_MS = 10_000;
 const sentenceCase = (id) => id[0].toUpperCase() + id.slice(1).replace("-", " ");
@@ -45,6 +48,10 @@ export class OnlineLobby {
     $("join-form").addEventListener("submit", (event) => {
       event.preventDefault();
       this.join($("room-code").value);
+    }, options);
+    // Enter goes on to join an invitation, or a code already typed.
+    $("pilot-name").addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && $("room-code").value) this.join($("room-code").value);
     }, options);
     $("copy-link").addEventListener("click", () => this.copyLink(), options);
     $("copy-code").addEventListener("click", () => {
@@ -88,7 +95,7 @@ export class OnlineLobby {
       const row = document.createElement("li");
       const about = document.createElement("span");
       const title = document.createElement("strong");
-      title.textContent = gameName(cleanName(name));
+      title.textContent = gameName(safeName(name));
       const details = document.createElement("small");
       details.textContent = `${pilots} ${pilots === 1 ? "pilot" : "pilots"} · Sector ${sector} · ${sentenceCase(difficulty)}`;
       about.append(title, details);
@@ -113,8 +120,10 @@ export class OnlineLobby {
     this.game.story.cancel();
     this.game.gameEngine.gameState = "menu";
     $("room-code").value = readCode(hash);
-    this.open($("room-code").value ? "You’re invited. Join when you’re ready." : "That invitation link is incomplete. Ask for the code.");
-    $("join-room").focus();
+    const named = Boolean($("pilot-name").value);
+    const invited = named ? "You’re invited. Join when you’re ready." : "You’re invited. Type your pilot name, then join.";
+    this.open($("room-code").value ? invited : "That invitation link is incomplete. Ask for the code.");
+    $(named ? "join-room" : "pilot-name").focus();
     return true;
   }
 
@@ -137,15 +146,21 @@ export class OnlineLobby {
     this.showGames(games);
   }
 
-  async host({ open }) {
+  /** The player's name, remembered for next time, or empty after asking for one. */
+  takeName() {
     const name = cleanName($("pilot-name").value);
-    if (!name) {
+    $("pilot-name").value = name;
+    if (name) this.game.saveSettings({ pilotName: name });
+    else {
       this.say("Type your pilot name first.");
       $("pilot-name").focus();
-      return;
     }
-    $("pilot-name").value = name;
-    this.game.saveSettings({ pilotName: name });
+    return name;
+  }
+
+  async host({ open }) {
+    const name = this.takeName();
+    if (!name) return;
     const signal = this.begin();
     this.busy(true);
     this.say("Starting a game…");
@@ -159,15 +174,15 @@ export class OnlineLobby {
       this.session = new HostSession({
         engine: this.game.gameEngine, name, open,
         onSector: () => this.advertise(),
-        onRoster: (pilots) => {
-          this.showRoster(pilots, 0, { name, open });
+        onRoster: (pilots, names) => {
+          this.showRoster(pilots, names, { you: 0, open });
           this.advertise();
         },
         onRequest: (action) => this.game.handleRequest(action),
       });
       this.game.online = this.session;
       this.openRoom(room);
-      this.showRoster([0], 0, { name, open });
+      this.showRoster([0], [name], { you: 0, open });
       this.game.launchOnline();
       this.game.notify(`${open ? "Anyone" : "Friends"} can join · code ${spaced(room.code)}`);
       this.greet(this.session, signal);
@@ -236,11 +251,13 @@ export class OnlineLobby {
     try {
       await answerGuest(room, id, { answer: await peer.answer(offer) });
       await peer.opened;
+      const hello = await peer.next(HELLO_MS);
+      if (peer.over) return;
       // Someone else may have taken the last place while they were connecting.
       if (session.full) {
         peer.send({ type: "refused", reason: "full" });
         setTimeout(() => peer.close(), 1000);
-      } else session.addGuest(peer);
+      } else session.addGuest(peer, hello?.type === "hello" ? safeName(hello.name) : "");
     } catch {
       peer.close();
       if (!signal.aborted) this.game.notify("Someone tried to join, but your networks wouldn’t connect directly.");
@@ -254,11 +271,16 @@ export class OnlineLobby {
       $("room-code").focus();
       return;
     }
+    const name = this.takeName();
+    if (!name) return;
     const signal = this.begin();
     this.busy(true);
     this.say("Finding the game…");
     try {
-      this.enter(await this.knock(code, signal), code);
+      const peer = await this.knock(code, signal);
+      // Names go straight to the host, never through the server.
+      peer.send({ type: "hello", name });
+      this.enter(peer, code);
     } catch (error) {
       if (!signal.aborted) this.say(error.message);
     } finally {
@@ -291,10 +313,10 @@ export class OnlineLobby {
     const { game } = this;
     this.session = new GuestSession({
       peer, inputManager: game.inputManager, audioManager: game.audioManager,
-      onRoster: (pilots, you, { code: current, name, open }) => {
+      onRoster: (pilots, names, { you, code: current, open }) => {
         // The code changes if the service had to start over.
         if (readCode(current)) this.showCode(readCode(current));
-        this.showRoster(pilots, you, { name: cleanName(name), open: open === true });
+        this.showRoster(pilots, names.map(safeName), { you, open: open === true });
       },
       onRefused: (reason) => game.leaveOnline(REFUSALS[reason] ?? "The host turned you away."),
       onSector: () => game.enterOnlineSector(),
@@ -310,24 +332,30 @@ export class OnlineLobby {
     this.session.start();
   }
 
-  showRoster(pilots, you, { name, open }) {
-    $("room-name").textContent = gameName(name);
+  pilotName(pilot) {
+    return describePilot(pilot, this.names?.get(pilot));
+  }
+
+  showRoster(pilots, names, { you, open }) {
+    $("room-name").textContent = gameName(names[pilots.indexOf(0)]);
     $("room-open").classList.toggle("hidden", !open);
     const before = this.pilots;
+    const leaver = before?.find((pilot) => !pilots.includes(pilot));
+    const farewell = leaver !== undefined && `${this.pilotName(leaver)} left`;
     this.pilots = pilots;
+    this.names = new Map(pilots.map((pilot, i) => [pilot, names[i]]));
     $("room-pilots").replaceChildren(...pilots.map((pilot) => {
       const row = document.createElement("li");
       row.className = `pilot-${pilot + 1}`;
       const notes = [pilot === you && "you", pilot === 0 && "host"].filter(Boolean);
-      row.textContent = (pilot === 0 && name ? `${name} (${PILOT_NAMES[0]})` : pilotName(pilot)) + (notes.length ? ` · ${notes.join(", ")}` : "");
+      row.textContent = this.pilotName(pilot) + (notes.length ? ` · ${notes.join(", ")}` : "");
       return row;
     }));
     this.showInvitation(true);
     if (!before) return;
     const joined = pilots.find((pilot) => !before.includes(pilot));
-    const left = before.find((pilot) => !pilots.includes(pilot));
-    if (joined !== undefined) this.game.notify(`${pilotName(joined)} joined`);
-    else if (left !== undefined) this.game.notify(`${pilotName(left)} left`);
+    if (joined !== undefined) this.game.notify(`${this.pilotName(joined)} joined`);
+    else if (farewell) this.game.notify(farewell);
   }
 
   async copyLink() {
@@ -356,6 +384,7 @@ export class OnlineLobby {
     this.session?.close();
     this.session = null;
     this.pilots = null;
+    this.names = null;
     this.showInvitation(false);
   }
 

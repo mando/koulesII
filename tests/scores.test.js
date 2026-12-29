@@ -4,7 +4,7 @@ import { cleanName, readEntry } from "../src/game/scoreEntry.js";
 import { readPosted, POSTED_KEY } from "../src/ui/scoreApi.js";
 import { ScoreStore, BOARD_SIZE } from "../server/ScoreStore.js";
 import { createApp } from "../server/app.js";
-import { isBlocked } from "../server/names.js";
+import { isBlocked, safeName } from "../src/game/names.js";
 
 const ENTRY = { mode: "solo", difficulty: "medium", names: ["Ada"], score: 1200, sector: 7 };
 
@@ -104,4 +104,9 @@ test("a damaged list of posted scores is ignored", () => {
   assert.deepEqual(readPosted(storage("{")), { name: "", scores: [] });
   assert.deepEqual(readPosted(storage('{"name":" Ada ","scores":[{"id":1,"code":"a"},{"id":"2"},null]}')), { name: "Ada", scores: [{ id: 1, code: "a" }] });
   assert.deepEqual(readPosted(null), { name: "", scores: [] });
+});
+
+test("names from other players are tidied, and unfit ones are dropped", () => {
+  assert.equal(safeName("  Ada\u200b  Lovelace the first "), "Ada Lovelace");
+  for (const name of ["H1tler", "", null, 5, {}, ["Ada"]]) assert.equal(safeName(name), "");
 });

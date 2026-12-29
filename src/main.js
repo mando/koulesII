@@ -6,7 +6,7 @@ import { InputManager } from "./input/InputManager.js";
 import { TouchControls } from "./input/TouchControls.js";
 import { AudioManager } from "./audio/AudioManager.js";
 import { MenuSystem } from "./ui/MenuSystem.js";
-import { OnlineLobby, pilotName } from "./ui/OnlineLobby.js";
+import { OnlineLobby } from "./ui/OnlineLobby.js";
 import { ScoreBoard } from "./ui/ScoreBoard.js";
 import { StorySystem } from "./ui/StorySystem.js";
 import { OPENING_STORY, FINALE_STORY, getSectorStory } from "./ui/storyContent.js";
@@ -298,7 +298,9 @@ export class KoulesGame {
 
   renderControlHints() {
     const me = this.gameEngine.me ?? 0;
-    $("controls-info").innerHTML = this.online ? onlineHint(me, pilotName(me)) : CONTROL_HINTS[this.gameEngine.controlMode];
+    $("controls-info").innerHTML = this.online ? onlineHint(me) : CONTROL_HINTS[this.gameEngine.controlMode];
+    // Names come from players, so they are only ever set as text.
+    if (this.online) $("controls-info").querySelector("span").textContent = `You are ${this.lobby.pilotName(me)}`;
   }
 
   startGame(sector = 1, crew = { crew: 1 }) {
@@ -369,7 +371,7 @@ export class KoulesGame {
     this.recordProgress(recordSector(this.progress, this.gameEngine.level));
     this.renderControlHints();
     this.enterFlight();
-    this.notify(`You are ${pilotName(this.gameEngine.me)}`);
+    this.notify(`You are ${this.lobby.pilotName(this.gameEngine.me)}`);
   }
 
   showOnlineState(state) {

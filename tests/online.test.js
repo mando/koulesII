@@ -47,17 +47,18 @@ function room({ guests = 1, network, sector = 1, seed = 42 } = {}) {
   const inputFor = (i) => ({ resetKeys() {}, getControls: () => held[i], consumeReversePresses: () => 0 });
   const engine = new GameEngine(inputFor(0), { playSound() {} }, numbers(seed));
   const log = { requests: [], rosters: [], heard: [], ended: 0 };
-  const host = new HostSession({ engine, now: () => clock.time,
+  const host = new HostSession({ engine, name: "Ada", now: () => clock.time,
     onRequest: (action) => log.requests.push(action), onRoster: (pilots) => log.rosters.push(pilots) });
   const crew = [];
-  const join = () => {
+  const join = (name) => {
     const i = crew.length;
     const [near, far] = link(clock, { ...network, seed: 5 + i });
     // A guest's clock has nothing to do with the host's.
     const guest = new GuestSession({ peer: far, inputManager: inputFor(i + 1), now: () => clock.time + 5e6 * (i + 1),
-      audioManager: { playSound: (name) => log.heard.push(name) }, onLeave: () => { log.ended++; } });
+      audioManager: { playSound: (name) => log.heard.push(name) }, onLeave: () => { log.ended++; },
+      onRoster: (pilots, names) => { guest.roster = pilots.map((pilot, i) => [pilot, names[i]]); } });
     guest.start();
-    host.addGuest(near);
+    host.addGuest(near, name);
     crew.push(guest);
     return guest;
   };
@@ -306,6 +307,19 @@ test("a friend can join a game paused before its first frame", () => {
   game.engine.resume();
   game.run(2.3);
   assert.ok(guest.engine.fleet[1].live);
+});
+
+test("everyone sees the pilots' names, which stay with their numbers", () => {
+  const game = room({ guests: 0 });
+  game.launch();
+  const bob = game.join("Bob");
+  const eve = game.join("Eve");
+  game.join();
+  game.run(0.1);
+  assert.deepEqual(eve.roster, [[0, "Ada"], [1, "Bob"], [2, "Eve"], [3, ""]]);
+  bob.close();
+  game.run(0.1);
+  assert.deepEqual(eve.roster, [[0, "Ada"], [2, "Eve"], [3, ""]]);
 });
 
 test("others see a pilot who joins later", () => {

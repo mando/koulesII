@@ -55,6 +55,20 @@ export class Peer {
     this.early.splice(0).forEach(listener);
   }
 
+  /** The next message, or null if none comes in time. Later ones wait for onMessage. */
+  next(ms) {
+    if (this.early.length) return Promise.resolve(this.early.shift());
+    return new Promise((resolve) => {
+      const finish = (message) => {
+        clearTimeout(timer);
+        this.listener = null;
+        resolve(message);
+      };
+      const timer = setTimeout(() => finish(null), ms);
+      this.listener = finish;
+    });
+  }
+
   read(data) {
     this.heard = performance.now();
     let message;

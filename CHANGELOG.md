@@ -7,7 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [2026-12-23]
 
 ### Added
-- Open online games. The main menu shows when people are playing, and **Play together** lists their games to join without a code. Each game is named after the pilot who started it. Private games stay off the list, and the server never gets their names.
+- Open online games. The main menu shows when people are playing, and **Play together** lists their games to join without a code. Each game is named after the pilot who started it. Private games stay off the list, and the server never gets their names. Everyone who joins picks a pilot name too, shown to the other players.
 - Online co-op for up to five, each on their own device. Start a game from **Play together**, and friends can join at any time through its link or code. Browsers connect directly to each other, so no game data passes through the server. The crew shares one score and one supply of ships, and meets the original’s larger, faster crowds. The high score boards stay solo.
 - Global high scores, with a top 50 for each difficulty. Posting is optional and shares only a name, score, sector, difficulty, and date; there are no accounts, cookies, or tracking, and you can remove your own scores.
 - Touch controls for phones and tablets. Drag anywhere to fly: the ship faces the way you drag, at any angle, and thrusts until you let go. A second finger or the **Brake** button brakes, and a **Pause** button opens the menu, which can also restart the sector for one ship.

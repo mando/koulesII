@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import { cleanName, readEntry, isBoard } from "../src/game/scoreEntry.js";
 import { HttpError, rateLimit, readJson } from "./http.js";
-import { isBlocked } from "./names.js";
+import { isBlocked } from "../src/game/names.js";
 import { Rooms } from "./rooms.js";
 
 const MAX_BODY = 1024;

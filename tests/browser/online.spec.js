@@ -39,6 +39,12 @@ async function startOnline(page) {
 const state = (page) => page.evaluate(() => window.koulesGame.gameEngine.gameState);
 const ships = (page) => page.evaluate(() => window.koulesGame.gameEngine.fleet.map((ship) => ship && { x: ship.x, y: ship.y, thrusting: ship.thrusting }));
 
+/** Types a name, and joins with whatever code is there. */
+async function joinAs(page, name) {
+  await page.locator("#pilot-name").fill(name);
+  await page.locator("#join-room").click();
+}
+
 /** Room to fly in peace: one ball, which never moves, keeps the sector open. */
 const calm = (host) => host.evaluate(() => {
   const engine = window.koulesGame.gameEngine;
@@ -56,9 +62,9 @@ async function flyTogether(players, options, hostOptions) {
   await expect(host.locator("#ships")).toHaveText("5");
   await calm(host);
   const guest = await players.join(path, options);
-  await guest.locator("#join-room").click();
+  await joinAs(guest, "Bob");
   await expect(guest.locator("#ui-overlay")).toBeVisible();
-  await expect(host.locator("#notification")).toContainText("Pilot 2 (red) joined");
+  await expect(host.locator("#notification")).toContainText("Bob (red) joined");
   await expect.poll(async () => (await ships(host))[1]?.x).toBeGreaterThan(0);
   await host.evaluate(() => Object.assign(window.koulesGame.gameEngine.fleet[1], { x: 400, y: 550 }));
   return { host, guest };
@@ -68,7 +74,7 @@ test("a friend drops into a game through a link, flies along, pauses, finishes a
   test.slow();
   const { host, guest } = await flyTogether(players);
   await expect(guest.locator("#ships")).toHaveText("10");
-  await expect(guest.locator("#controls-info")).toContainText("You are Pilot 2 (red)");
+  await expect(guest.locator("#controls-info")).toContainText("You are Bob (red)");
   await guest.keyboard.down("ArrowUp");
   await expect.poll(async () => (await ships(host))[1].y).toBeLessThan(540);
   await guest.keyboard.up("ArrowUp");
@@ -96,7 +102,7 @@ test("a friend drops into a game through a link, flies along, pauses, finishes a
   await guest.keyboard.press("Escape");
   await guest.locator("#main-menu .return-menu").click();
   // A goodbye can get lost; then the silence gives it away.
-  await expect(host.locator("#notification")).toContainText("Pilot 2 (red) left", { timeout: 40_000 });
+  await expect(host.locator("#notification")).toContainText("Bob (red) left", { timeout: 40_000 });
   expect(await state(guest)).toBe("menu");
   // The one who left can fly alone again.
   await press(guest, "← Back");
@@ -116,6 +122,7 @@ test("the code and link are at hand, a typed code works, and losing the host giv
 
   const guest = await players.join();
   await press(guest, "Play together");
+  await guest.locator("#pilot-name").fill("Bob");
   await guest.locator("#room-code").fill(code.toLowerCase());
   await guest.keyboard.press("Enter");
   // Joining a paused game shows the pause menu, where either can resume.
@@ -146,7 +153,7 @@ test("someone who arrives after a game over flies in the next game", async ({ pl
   });
   await expect(host.locator("#game-over")).toBeVisible();
   const guest = await players.join(path);
-  await guest.locator("#join-room").click();
+  await joinAs(guest, "Bob");
   await expect(guest.locator("#room-menu")).toBeVisible();
   await host.locator("#fly-again").click();
   await expect(guest.locator("#ui-overlay")).toBeVisible();
@@ -166,7 +173,7 @@ test("the host hears about someone who could not connect", async ({ players }) =
       return accept.call(this, description);
     };
   });
-  await blocked.locator("#join-room").click();
+  await joinAs(blocked, "Bob");
   await expect(host.locator("#notification")).toContainText("tried to join", { timeout: 25_000 });
 });
 
@@ -177,7 +184,13 @@ test("nothing about a player is sent before they start or join, and leaving clos
   await expect(page.locator("#room-code")).toHaveValue("ABCDEF");
   // The menus only ask which games are open.
   expect(service.requests.filter((request) => request !== "GET /api/rooms")).toEqual([]);
+  // An invitation asks for a name, and Enter goes on to join.
+  await expect(page.locator("#together-status")).toContainText("Type your pilot name");
+  await expect(page.locator("#pilot-name")).toBeFocused();
   await page.locator("#join-room").click();
+  await expect(page.locator("#together-status")).toHaveText("Type your pilot name first.");
+  await page.locator("#pilot-name").fill("Secret");
+  await page.keyboard.press("Enter");
   await expect(page.locator("#together-status")).toContainText("no open room");
   await page.locator("#pilot-name").fill("Secret");
   await page.locator("#host-private").click();
@@ -257,8 +270,14 @@ test("anyone can see an open game and join it without a code", async ({ players 
   await visitor.locator("#show-open-games").tap();
   await expect(visitor.locator("#open-games-list li")).toHaveText("Grace <b>’s game1 pilot · Sector 1 · MediumJoin");
   await visitor.locator("#open-games-list button").tap();
+  await expect(visitor.locator("#together-status")).toHaveText("Type your pilot name first.");
+  await visitor.locator("#pilot-name").fill("<i>Eve");
+  await visitor.locator("#open-games-list button").tap();
   await expect(visitor.locator("#ui-overlay")).toBeVisible();
-  await expect(host.locator("#notification")).toContainText("Pilot 2 (red) joined");
+  await expect(host.locator("#notification")).toContainText("<i>Eve (red) joined");
+  await expect(visitor.locator("#controls-info span")).toHaveText("You are <i>Eve (red)");
+  // Only the host's name goes to the server.
+  expect(players.service.bodies.join()).not.toContain("Eve");
 
   // The list follows the crew and the sector.
   await host.evaluate(() => window.koulesGame.gameEngine.balls.forEach((ball) => { ball.live = false; }));
@@ -270,7 +289,7 @@ test("anyone can see an open game and join it without a code", async ({ players 
   await expect(host.locator("#room-open")).toBeVisible();
   await expect(visitor.locator("#room-open")).toBeVisible();
   await expect(visitor.locator("#room-name")).toHaveText("Grace <b>’s game");
-  await expect(visitor.locator("#room-pilots li")).toHaveText(["Grace <b> (blue) · host", "Pilot 2 (red) · you"]);
+  await expect(visitor.locator("#room-pilots li")).toHaveText(["Grace <b> (blue) · host", "<i>Eve (red) · you"]);
   await host.locator("#quit-game").click();
   await expect(host.locator("#open-games-list li")).toHaveCount(0);
   await expect(third.locator("#open-games-list li")).toHaveCount(0, { timeout: 15_000 });

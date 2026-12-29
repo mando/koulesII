@@ -81,8 +81,8 @@ export class HostSession {
   }
 
   /** Adds a player who connected. They fly at once if a game is on. */
-  addGuest(peer) {
-    const guest = { peer, pilot: this.freePilot, input: null, arrived: -Infinity };
+  addGuest(peer, name = "") {
+    const guest = { peer, name, pilot: this.freePilot, input: null, arrived: -Infinity };
     peer.onFast = (data) => this.hear(guest, unpackInput(data));
     peer.onMessage = (message) => {
       if (message.type === "request" && REQUESTS.has(message.action)) this.onRequest(message.action);
@@ -124,11 +124,16 @@ export class HostSession {
     return [0, ...this.guests.map(({ pilot }) => pilot)].sort((a, b) => a - b);
   }
 
+  /** The pilots' names, in the order of their numbers. */
+  get names() {
+    return this.pilots.map((pilot) => pilot === 0 ? this.name : this.guests.find((guest) => guest.pilot === pilot).name);
+  }
+
   shareRoster() {
-    const { pilots, code, name, open } = this;
+    const { pilots, names, code, name, open } = this;
     const crew = this.engine.crewSize;
-    for (const guest of this.guests) guest.peer.send({ type: "roster", pilots, you: guest.pilot, crew, code, name, open });
-    this.onRoster(pilots);
+    for (const guest of this.guests) guest.peer.send({ type: "roster", pilots, you: guest.pilot, crew, code, name, names, open });
+    this.onRoster(pilots, names);
   }
 
   hear(guest, input) {
