@@ -39,15 +39,14 @@ Steering has two modes:
 
 Either way, strong drag quickly settles the ship when you release thrust, and the brake remains available as an extra assist.
 
-| Pilot | Up | Left | Down | Right | Brake |
-| --- | --- | --- | --- | --- | --- |
-| 1 (blue) | ↑ | ← | ↓ | → | Space |
-| 2 (red) | W | A | S | D | Left Shift |
+| Up | Left | Down | Right | Brake |
+| --- | --- | --- | --- | --- |
+| ↑ | ← | ↓ | → | Space |
 
 On a phone or tablet, **drag anywhere** to fly. The stick appears under your thumb, and the ship faces the way you drag, at any angle, and thrusts until you let go. While steering, put a second finger anywhere or hold **Brake** to brake. **Pause** opens the menu, where **Restart** does the same as **R**. The steering setting is hidden there, since dragging works the same in both modes.
 
 - **Esc** pauses or resumes. Losing window focus also pauses the game and releases held keys.
-- **R** gives up and restarts the current sector. With two players, use **Restart** in the pause menu instead, since R sits beside the second pilot’s keys. It costs one ship, so it is unavailable on your last one; upgrades reset.
+- **R** gives up and restarts the current sector. When you fly with others, use **Restart** in the pause menu instead. It costs one ship, so it is unavailable on your last one; upgrades reset.
 - **?** toggles mass and speed labels, including black-hole mass. Speed is shown in arena units per second.
 - **Soundtrack** in the header switches the music and every effect between seven styles at any time, even mid-flight. **Sound on / off** and **Music on / off** switch the effects and the music separately. The browser remembers all three. See [Sound and music](#sound-and-music).
 
@@ -57,7 +56,7 @@ Clear all balls, lunatics, and inspectors to advance. Every ball chases your shi
 
 ### Playing together
 
-**Play together** on the main menu starts a co-op game at the sector the picker shows: two players on one keyboard, or up to five [online](#online-games), each on their own device.
+**Play together** on the main menu is for co-op games of up to five pilots, each on their own device. See [Online games](#online-games) for how to start and join one. A new game starts at the sector the picker shows.
 
 - The crew shares one score and one supply of ships: five for each pilot to start, and two for each pilot back when a sector is cleared, up to where it started. A wrecked pilot flies again after the usual warning ring as long as there is a ship nobody else is flying. The game ends when no ship is left.
 - Balls chase the nearest unshielded ship. Letters upgrade only the ship that touches them, and crewmates bounce off each other for no points.

@@ -1,3 +1,4 @@
+import { showStories } from "./menu.js";
 import { test as base, expect } from "@playwright/test";
 import { startService } from "./service.js";
 
@@ -257,4 +258,44 @@ test("anyone can see an open game and join it without a code", async ({ players 
   await host.locator("#quit-game").click();
   await expect(host.locator("#open-games-list li")).toHaveCount(0);
   await expect(third.locator("#open-games-list li")).toHaveCount(0, { timeout: 15_000 });
+});
+
+test("a crew restarts from the pause menu, posts no solo score, and leaves the solo game as it was", async ({ players }) => {
+  test.slow();
+  const { host, guest } = await flyTogether(players);
+  const lose = () => host.evaluate(() => {
+    const { gameEngine } = window.koulesGame;
+    gameEngine.score = 500;
+    gameEngine.ships = gameEngine.pilots.length;
+    gameEngine.fleet.forEach((ship) => ship && gameEngine.destroyObject(ship, "wall"));
+  });
+  await host.keyboard.press("r");
+  await expect(host.locator("#ships")).toHaveText("10");
+  await host.keyboard.press("Escape");
+  await host.locator("#restart-sector").click();
+  await expect(host.locator("#ships")).toHaveText("9");
+  await expect(guest.locator("#ships")).toHaveText("9");
+  await host.evaluate(() => { window.koulesGame.gameEngine.ships = 2; });
+  await host.keyboard.press("Escape");
+  await expect(host.locator("#restart-sector")).toBeDisabled();
+  await host.keyboard.press("Escape");
+  await expect.poll(() => state(host)).toBe("running");
+  await lose();
+  await expect(host.locator("#game-over")).toBeVisible();
+  await expect(host.locator("#score-form")).toBeHidden();
+  await host.locator("#fly-again").click();
+  await expect(host.locator("#ships")).toHaveText("10");
+  // Back to one pilot, with the solo hints, supply, and high score form.
+  await host.keyboard.press("Escape");
+  await host.locator("#quit-game").click();
+  await press(host, "← Back");
+  await showStories(host, false);
+  await host.locator("#start-game").click();
+  await expect(host.locator("#ships")).toHaveText("5");
+  await expect(host.locator("#controls-info")).not.toContainText("Pilot");
+  await host.keyboard.press("Escape");
+  await expect(host.locator("#restart-sector")).toBeHidden();
+  await host.keyboard.press("Escape");
+  await lose();
+  await expect(host.locator("#score-form")).toBeVisible();
 });

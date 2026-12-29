@@ -584,9 +584,6 @@ h2 {
 .primary-button:disabled {
   opacity: 0.45;
 }
-#controls-info .pilot-2 {
-  margin-left: 18px;
-}
 .button-row {
   display: flex;
   gap: 10px;

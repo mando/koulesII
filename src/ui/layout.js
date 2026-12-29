@@ -85,7 +85,6 @@ export const layout = `
         <section id="together-menu" class="menu hidden" aria-labelledby="together-title">
           <div class="panel">
             <h2 id="together-title">Play together</h2>
-            <button id="start-crew" class="secondary-button keyboard-only">Two players, one keyboard</button>
             <div id="online-options">
               <div id="open-games" class="hidden">
                 <h3 class="setting-label">PLAYING NOW</h3>
@@ -128,13 +127,11 @@ export const layout = `
             <h2 id="controls-title">Stay in control.</h2>
             <p class="touch-only"><strong>Drag anywhere</strong> to fly. Your ship turns to face the way you drag and thrusts until you let go. While you steer, hold <strong>Brake</strong> or put a second finger anywhere to slow down.</p>
             <p class="keyboard-only"><strong>Direct steering</strong> (default): your ship turns to face the way you press and thrusts while you hold. Press two keys for a diagonal. <strong>Rotate steering</strong>: up thrusts forward, left/right rotate, and down flips 180° once per press. Release thrust to settle quickly; brake for extra control.</p>
-            <table class="keyboard-only"><caption class="sr-only">Keyboard controls</caption><thead><tr><th>Pilot</th><th>Up</th><th>Left</th><th>Down</th><th>Right</th><th>Brake</th></tr></thead><tbody>
-              <tr><th class="pilot-1">1</th><td>↑</td><td>←</td><td>↓</td><td>→</td><td>Space</td></tr>
-              <tr><th class="pilot-2">2</th><td>W</td><td>A</td><td>S</td><td>D</td><td>Left Shift</td></tr>
+            <table class="keyboard-only"><caption class="sr-only">Keyboard controls</caption><thead><tr><th>Up</th><th>Left</th><th>Down</th><th>Right</th><th>Brake</th></tr></thead><tbody>
+              <tr><td>↑</td><td>←</td><td>↓</td><td>→</td><td>Space</td></tr>
             </tbody></table>
-            <p class="manual-notes keyboard-only"><kbd>Esc</kbd> Pause / resume &nbsp; <kbd>R</kbd> Restart sector* &nbsp; <kbd>?</kbd> Debug stats<br><small>*Costs one ship. With two players, restart from the pause menu.</small></p>
-            <p class="manual-notes keyboard-only"><strong>Two players</strong> share one keyboard, one score, and ten ships. Expect more balls. A wrecked pilot flies again while a spare ship is left.</p>
-            <p class="manual-notes"><strong>Online</strong>, up to five fly together, each on their own device, sharing one supply of ships. Join an open game from the list, or a private one with its link or code. Others can join at any time and bring five more ships; the next sector grows to match. The host picks the starting sector and difficulty. Anyone can pause, resume, or start the next sector.</p>
+            <p class="manual-notes keyboard-only"><kbd>Esc</kbd> Pause / resume &nbsp; <kbd>R</kbd> Restart sector* &nbsp; <kbd>?</kbd> Debug stats<br><small>*Costs one ship. Flying with others, restart from the pause menu.</small></p>
+            <p class="manual-notes"><strong>Online</strong>, up to five fly together, each on their own device, sharing one score and one supply of ships. A wrecked pilot flies again while a spare ship is left. Join an open game from the list, or a private one with its link or code. Others can join at any time and bring five more ships; the next sector grows to match. The host picks the starting sector and difficulty. Anyone can pause, resume, or start the next sector.</p>
             <p class="manual-notes">Balls: 5 / 10 points at a wall, 10 / 20 in a hole, 1 per bump. Bumps stop paying after 150 points a sector. A cleared sector pays 100 + 20 per ship left, then returns two ships for each pilot, up to five each. Each ship is shielded until it thrusts. Lose them all and the game is over. Starting at a later sector pays a bonus once you clear it. Black holes pull ships and balls that come close and absorb them on contact.</p>
             <p class="manual-notes">New threats arrive with a transmission: holes (sector 7), heavy balls (14), magnetic holes (21), spit (32), thieves (42), inspectors (71), lunatics (82), and the Applepolisher (100). Reinforcements appear in warning rings after the countdown.</p>
             <button class="secondary-button back-to-menu">← Back</button>
@@ -180,8 +177,6 @@ export const layout = `
     <footer class="flight-footer"><div id="controls-info"></div><div><kbd>Esc</kbd> Pause <kbd>?</kbd> Stats</div></footer>
     <div class="credits"><span>INSPIRED BY JAN HUBIČKA’S KOULES, 1995</span><span>CLASSIC MOMENTUM. MODERN ORBIT.</span></div>
   </main>`;
-
-export const CREW_HINT = "<span class=\"pilot-1\">Pilot 1</span> <kbd>↑ ← ↓ →</kbd> <kbd>Space</kbd> Brake <span class=\"pilot-2\">Pilot 2</span> <kbd>W A S D</kbd> <kbd>Left Shift</kbd> Brake";
 
 const ownKeys = "<kbd>↑ ← ↓ →</kbd> Steer <kbd>Space</kbd> Brake";
 export const onlineHint = (pilot, name) => `<span class="pilot-${pilot + 1}">You are ${name}</span> ${ownKeys}`;

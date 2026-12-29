@@ -27,9 +27,7 @@ export class OnlineLobby {
     const options = { signal: this.events.signal };
     // The offline export has no server to introduce anyone.
     this.available = /^https?:$/.test(window.location.protocol) && typeof RTCPeerConnection === "function";
-    $("online-options").classList.toggle("hidden", !this.available);
-    // With no keyboard and no server, there is no way to play together.
-    $("show-together").classList.toggle("keyboard-only", !this.available);
+    $("show-together").classList.toggle("hidden", !this.available);
     $("show-together").addEventListener("click", () => this.open(), options);
     $("show-open-games").addEventListener("click", () => this.open(), options);
     $("host-open").addEventListener("click", () => this.host({ open: true }), options);

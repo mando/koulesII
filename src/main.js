@@ -10,7 +10,7 @@ import { OnlineLobby, pilotName } from "./ui/OnlineLobby.js";
 import { ScoreBoard } from "./ui/ScoreBoard.js";
 import { StorySystem } from "./ui/StorySystem.js";
 import { OPENING_STORY, FINALE_STORY, getSectorStory } from "./ui/storyContent.js";
-import { layout, CONTROL_HINTS, CREW_HINT, onlineHint } from "./ui/layout.js";
+import { layout, CONTROL_HINTS, onlineHint } from "./ui/layout.js";
 import { readProgress, recordSector, writeProgress } from "./game/progress.js";
 import { readSettings, writeSettings } from "./ui/settings.js";
 import { SOUNDTRACKS } from "./audio/styles/index.js";
@@ -91,7 +91,6 @@ export class KoulesGame {
     const listen = (target, event, callback, options = {}) =>
       target.addEventListener(event, callback, { ...options, signal: this.events.signal });
     listen($("start-game"), "click", () => this.startGame(this.chosenSector()));
-    listen($("start-crew"), "click", () => this.startGame(this.chosenSector(), { crew: 2 }));
     listen($("start-sector"), "click", (event) => {
       const step = Number(event.target.closest("[data-step]")?.dataset.step);
       if (step) this.chooseSector(this.chosenSector() + step);
@@ -252,7 +251,7 @@ export class KoulesGame {
     } else if (event.key === "?") {
       this.displayStats = !this.displayStats;
     } else if (event.key.toLowerCase() === "r" && this.gameEngine.gameState === "running" && this.gameEngine.crewSize === 1) {
-      // R is beside the second pilot's keys, so a crew restarts from the pause menu.
+      // A restart costs the whole crew a ship, so with company it takes a trip to the pause menu.
       this.restartSector();
     }
   }
@@ -299,7 +298,7 @@ export class KoulesGame {
 
   renderControlHints() {
     const me = this.gameEngine.me ?? 0;
-    $("controls-info").innerHTML = this.online ? onlineHint(me, pilotName(me)) : this.gameEngine.crewSize > 1 ? CREW_HINT : CONTROL_HINTS[this.gameEngine.controlMode];
+    $("controls-info").innerHTML = this.online ? onlineHint(me, pilotName(me)) : CONTROL_HINTS[this.gameEngine.controlMode];
   }
 
   startGame(sector = 1, crew = { crew: 1 }) {
@@ -351,7 +350,7 @@ export class KoulesGame {
 
   /** Who flies in the next game: online, whoever is here now. */
   nextCrew() {
-    return this.online ? this.online.launch() : { crew: this.gameEngine.crewSize };
+    return this.online ? this.online.launch() : { crew: 1 };
   }
 
   launchOnline() {
